@@ -1,0 +1,107 @@
+<UserControl x:Class="NetWorkers.Views.WelcomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:c="clr-namespace:NetWorkers.Controls">
+    <UserControl.Resources>
+        <Style x:Key="FormTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="2,0,0,4" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="ErrorLine" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="2,10,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Hafif, temaya uyumlu vurgu degradesi -->
+        <Rectangle IsHitTestVisible="False" Opacity="0.10">
+            <Rectangle.Fill>
+                <RadialGradientBrush Center="0.5,0.35" GradientOrigin="0.5,0.35" RadiusX="0.7" RadiusY="0.8">
+                    <GradientStop Offset="0" Color="{DynamicResource SystemAccentColor}" />
+                    <GradientStop Offset="1" Color="Transparent" />
+                </RadialGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24,24,24,48" Width="380">
+                <TextBlock x:Name="TitleText" Text="NetWorkers" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"
+                           TextAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock x:Name="SubtitleText" Text="Yerel ağınızdaki cihazlara destek verin veya destek alın" FontSize="16" Margin="0,6,0,0"
+                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+                <StackPanel x:Name="StatusPanel" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                    <Grid Width="18" Height="18" VerticalAlignment="Center">
+                        <ui:SymbolIcon x:Name="WifiIcon" Symbol="Wifi124" FontSize="17" Visibility="Collapsed" />
+                        <ui:FontIcon x:Name="WiredIcon" Glyph="&#xE839;" FontFamily="{StaticResource IconFont}" FontSize="16" Visibility="Collapsed" />
+                        <ui:SymbolIcon x:Name="OfflineIcon" Symbol="GlobeProhibited24" FontSize="17" Visibility="Collapsed" />
+                    </Grid>
+                    <TextBlock x:Name="StatusText" Margin="6,0,0,0" FontSize="14" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </StackPanel>
+
+                <Grid Margin="0,56,0,0" MinHeight="120">
+                    <!-- 1. Tekrar gelen kullanıcı: giriş vurgulu, adı değiştir yanında saydam -->
+                    <Grid x:Name="HomePanel" VerticalAlignment="Top" HorizontalAlignment="Center" Width="320" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:Button x:Name="LoginButton" Content="Giriş Yap" Appearance="Primary" Icon="{ui:SymbolIcon Person24}"
+                                   HorizontalAlignment="Stretch" Margin="0,0,5,0" Padding="12,9" FontSize="14" Click="OnSignInClicked" />
+                        <ui:Button x:Name="RenameButton" Grid.Column="1" Content="Adı değiştir" Appearance="Transparent" Icon="{ui:SymbolIcon Edit24}"
+                                   HorizontalAlignment="Stretch" Margin="5,0,0,0" Padding="12,9" FontSize="14" Click="OnShowRenameClicked" />
+                    </Grid>
+
+                    <!-- 2. Ad: ilk giriş ve adı değiştirme -->
+                    <StackPanel x:Name="NamePanel" Visibility="Collapsed" VerticalAlignment="Top">
+                        <TextBlock x:Name="NameTitle" Text="Adınız" Style="{StaticResource FormTitle}" />
+                        <TextBlock Text="Ağdaki diğer cihazlara görünür" Style="{StaticResource FieldLabel}" />
+                        <ui:TextBox x:Name="NameBox" PlaceholderText="Adınızı girin" MaxLength="32" Icon="{ui:SymbolIcon Person24}"
+                                    AutomationProperties.Name="Ad" TextChanged="OnNameChanged" KeyDown="OnNameKeyDown" />
+                        <TextBlock x:Name="NameError" Style="{StaticResource ErrorLine}" />
+                        <Grid Margin="0,16,0,0">
+                            <ui:Button x:Name="NameBackButton" Content="Geri" Appearance="Transparent" HorizontalAlignment="Left" Click="OnNameBackClicked" />
+                            <ui:Button x:Name="NameSaveButton" Content="Devam" Appearance="Primary" HorizontalAlignment="Right" Click="OnNameSaveClicked" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- 3. Bekleme -->
+                    <StackPanel x:Name="BusyPanel" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Center">
+                        <c:Spinner Width="40" Height="40" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="BusyText" Text="Ağ denetleniyor…" Margin="0,14,0,0" FontSize="14" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
+                    <!-- 4. Ağda aynı ad var: yeni ad seç -->
+                    <StackPanel x:Name="TakenPanel" Visibility="Collapsed" VerticalAlignment="Top">
+                        <TextBlock Text="Bu ad ağda kullanılıyor" Style="{StaticResource FormTitle}" />
+                        <TextBlock x:Name="TakenText" FontSize="13" TextWrapping="Wrap" Margin="2,0,0,10"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ui:TextBox x:Name="TakenBox" MaxLength="32" Icon="{ui:SymbolIcon Person24}" KeyDown="OnTakenKeyDown" TextChanged="OnTakenChanged"
+                                    AutomationProperties.Name="Yeni ad" />
+                        <TextBlock x:Name="TakenError" Style="{StaticResource ErrorLine}" />
+                        <Grid Margin="0,16,0,0">
+                            <ui:Button Content="Vazgeç" Appearance="Transparent" HorizontalAlignment="Left" Click="OnTakenCancelClicked" />
+                            <ui:Button Content="Devam" Appearance="Primary" HorizontalAlignment="Right" Click="OnTakenContinueClicked" />
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>
