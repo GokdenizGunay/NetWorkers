@@ -39,6 +39,7 @@ public sealed class DxgiCapture : IScreenCapture
     private readonly IDXGIOutputDuplication _duplication;
     private readonly ID3D11Texture2D _staging;
     private bool _mapped;
+    private bool _hasFrame;
     private IntPtr _data;
     private int _stride;
 
@@ -108,11 +109,13 @@ public sealed class DxgiCapture : IScreenCapture
         {
             using (resource)
             {
-                // Yalnızca imleç hareket ettiyse kare değişmemiştir.
-                if (info.LastPresentTime == 0) return CaptureResult.NoChange;
+                // Yalnızca imleç hareket ettiyse kare değişmemiştir. İlk kare her zaman alınır: ekran tamamen durgunken bağlanan
+                // destekçi de görüntüyü görmeli.
+                if (info.LastPresentTime == 0 && _hasFrame) return CaptureResult.NoChange;
                 using var texture = resource!.QueryInterface<ID3D11Texture2D>();
                 Unmap();
                 _context.CopyResource(_staging, texture);
+                _hasFrame = true;
             }
         }
         catch (SharpGenException ex)

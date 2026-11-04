@@ -144,6 +144,19 @@ public sealed class DesktopTests(ITestOutputHelper output)
             output.WriteLine("Yazılan: " + box.Text);
             Assert.Equal(2, box.Text.Length);
 
+            // Cihaz sahibi araya girerse destekçinin tuşu işlemez; 2 sn sonra yeniden işler.
+            host.SimulateLocalInput();
+            viewer.SendKey(0x1E, false, 0, false);
+            viewer.SendKey(0x1E, false, 0, true);
+            Pump(dispatcher, 300);
+            Assert.Equal(2, box.Text.Length);
+            Pump(dispatcher, 2000);
+            viewer.SendKey(0x1E, false, 0, false);
+            viewer.SendKey(0x1E, false, 0, true);
+            Pump(dispatcher, 300);
+            Assert.Equal(3, box.Text.Length);
+            box.Text = "ab";
+
             // Klavye izni kapanınca destek alan uygulamaz. Değiştirilmiş istemciyi taklit etmek için izin destekçiye ulaşmadan gönderilir.
             host.UpdatePermissions(host.CurrentPermissions with { Keyboard = false });
             viewer.SendKey(0x1E, false, 0, false);

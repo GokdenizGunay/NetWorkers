@@ -40,6 +40,8 @@ public enum Lane
 [JsonDerivedType(typeof(ListDirRequest), "lsreq")]
 [JsonDerivedType(typeof(ListDirResponse), "lsresp")]
 [JsonDerivedType(typeof(PullRequest), "pull")]
+[JsonDerivedType(typeof(ChatPacket), "chat")]
+[JsonDerivedType(typeof(OwnerActivityPacket), "owner")]
 public abstract class Packet
 {
 }
@@ -152,6 +154,17 @@ public sealed class ListDirResponse : Packet
 public sealed class PullRequest : Packet
 {
     public List<string> Paths { get; set; } = [];
+}
+
+public sealed class ChatPacket : Packet
+{
+    public string Text { get; set; } = "";
+}
+
+/// <summary>Cihaz sahibi kendi klavye/faresini kullanıyor: destekçinin kontrolü duraklatıldı ya da geri verildi.</summary>
+public sealed class OwnerActivityPacket : Packet
+{
+    public bool Active { get; set; }
 }
 
 /// <summary>Akış çerçevelerinin ilk baytı.</summary>

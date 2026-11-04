@@ -34,6 +34,9 @@ public sealed class ViewerSession : RemoteSession
     public event Action<int, int, bool>? CursorMoved;
     public event Action<CursorImage>? CursorChanged;
 
+    /// <summary>Cihaz sahibi kendi girişini kullanıyor: kontrol duraklatıldı.</summary>
+    public event Action<bool>? OwnerActiveChanged;
+
     /// <summary>Çözülen toplam kare (test ve istatistik).</summary>
     public long FramesDecoded => Interlocked.Read(ref _frames);
 
@@ -109,6 +112,9 @@ public sealed class ViewerSession : RemoteSession
                 break;
             case MonitorListPacket monitors:
                 MonitorsChanged?.Invoke(monitors);
+                break;
+            case OwnerActivityPacket owner:
+                OwnerActiveChanged?.Invoke(owner.Active);
                 break;
             case CaptureStatePacket state:
                 CaptureStateChanged?.Invoke(state.Message, state.Encoder);

@@ -379,6 +379,50 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Chat_ReachesBothSides_AndLongMessagesAreCut()
+    {
+        var (host, viewer, _, _) = await ConnectAsync();
+        string? atHost = null, atViewer = null;
+        host.ChatReceived += t => atHost = t;
+        viewer.ChatReceived += t => atViewer = t;
+        viewer.SendChat("merhaba, ekranı görüyorum");
+        host.SendChat("  tamam ğüşıöç  ");
+        await WaitUntil(() => atHost != null && atViewer != null, 3000, "Mesajlar ulaşmalı");
+        Assert.Equal("merhaba, ekranı görüyorum", atHost);
+        Assert.Equal("tamam ğüşıöç", atViewer);
+
+        atHost = null;
+        viewer.SendChat(new string('x', RemoteSession.MaxChatLength + 500));
+        await WaitUntil(() => atHost != null, 3000);
+        Assert.Equal(RemoteSession.MaxChatLength, atHost!.Length);
+    }
+
+    [Fact]
+    public async Task LocalInput_PausesControl_ThenReturnsAfterTwoSeconds()
+    {
+        var (host, viewer, _, _) = await ConnectAsync();
+        var states = new List<(bool Active, long At)>();
+        viewer.OwnerActiveChanged += a =>
+        {
+            lock (states) states.Add((a, Environment.TickCount64));
+        };
+        var start = Environment.TickCount64;
+        host.SimulateLocalInput();
+        await WaitUntil(() =>
+        {
+            lock (states) return states.Count >= 2;
+        }, 4000, "Kontrol durmalı ve geri dönmeli");
+        lock (states)
+        {
+            Assert.True(states[0].Active);
+            Assert.False(states[1].Active);
+            var held = states[1].At - start;
+            _output.WriteLine($"Kontrol {held} ms sonra geri döndü");
+            Assert.InRange(held, 1900, 2600);
+        }
+    }
+
+    [Fact]
     public void Audio_Sources_OpenWithoutError()
     {
         string? problem = null;

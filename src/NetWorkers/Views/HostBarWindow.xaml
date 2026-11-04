@@ -36,14 +36,16 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Ellipse Width="9" Height="9" Fill="#1E8FFF" VerticalAlignment="Center" />
                 <TextBlock x:Name="PeerText" Grid.Column="1" Margin="8,0,8,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <ui:Button x:Name="ToggleButton" Grid.Column="2" Content="Kontrolleri göster" Foreground="White" Cursor="Arrow"
+                <v:ChatButton x:Name="ChatToggle" Grid.Column="2" Margin="0,0,6,0" />
+                <ui:Button x:Name="ToggleButton" Grid.Column="3" Content="Kontrolleri göster" Foreground="White" Cursor="Arrow"
                            Background="#0F6CBD" MouseOverBackground="#1A7DD0" PressedBackground="#0C5A9E" BorderThickness="0"
                            Padding="10,5" FontSize="13" Margin="0,0,6,0" Click="OnToggleClicked" />
-                <ui:Button Grid.Column="3" Content="Sonlandır" Foreground="White" Cursor="Arrow"
+                <ui:Button Grid.Column="4" Content="Sonlandır" Foreground="White" Cursor="Arrow"
                            Background="#C42B1C" MouseOverBackground="#D13A2A" PressedBackground="#A32316" BorderThickness="0"
                            Padding="10,5" FontSize="13" ToolTip="Oturumu sonlandır (Ctrl+Alt+K)" Click="OnEndClicked" />
             </Grid>

@@ -16,6 +16,7 @@ public sealed class HostSession : RemoteSession
     private readonly ScreenStreamer _streamer;
     private readonly InputInjector _injector = new();
     private readonly HostInputGuard? _guard;
+    private readonly LocalInputArbiter _arbiter = new();
     private SessionPermissions _permissions;
 
     public override bool IsHost => true;
@@ -33,6 +34,12 @@ public sealed class HostSession : RemoteSession
 
     public MonitorInfo? CurrentMonitor => _streamer.CurrentMonitor;
 
+    /// <summary>Cihaz sahibi kontrolü aldı/bıraktı.</summary>
+    public event Action<bool>? OwnerActiveChanged;
+
+    /// <summary>Fiziksel girişi Windows olayı olmadan sınamak için.</summary>
+    internal void SimulateLocalInput() => _arbiter.Note(Environment.TickCount64);
+
     /// <param name="installGuard">Testler dışında her zaman true: Ctrl+Alt+K ve panel koruması.</param>
     public HostSession(Guid id, SessionPeer peer, SessionLanes lanes, string saveFolder, SessionPermissions permissions, VideoQuality quality, bool installGuard = true)
         : base(id, peer, lanes, saveFolder)
@@ -47,7 +54,7 @@ public sealed class HostSession : RemoteSession
         if (_streamer.CurrentMonitor is { } current) _injector.SetMonitor(current);
         if (installGuard)
         {
-            _guard = new HostInputGuard();
+            _guard = new HostInputGuard(_arbiter);
             _guard.EmergencyStop += () => End("Destek alan oturumu Ctrl+Alt+K ile sonlandırdı.");
         }
     }
@@ -58,6 +65,23 @@ public sealed class HostSession : RemoteSession
         base.Start(uiDispatcher);
         SendPacket(new PermissionsPacket { Permissions = CurrentPermissions });
         _streamer.Start();
+        Spawn("OwnerActivity", OwnerActivityLoop);
+    }
+
+    /// <summary>Durum değişimini bildirir ve kontrol alınırken destekçinin basılı bıraktığı tuşları bırakır.</summary>
+    private void OwnerActivityLoop()
+    {
+        var active = false;
+        while (!Closing)
+        {
+            Thread.Sleep(50);
+            var now = _arbiter.IsActiveNow;
+            if (now == active) continue;
+            active = now;
+            if (active) _injector.ReleaseAll();
+            SendPacket(new OwnerActivityPacket { Active = active });
+            OwnerActiveChanged?.Invoke(active);
+        }
     }
 
     /// <summary>Destek alanın panelden yaptığı değişiklik: anında uygulanır ve destekçiye bildirilir.</summary>
@@ -91,6 +115,8 @@ public sealed class HostSession : RemoteSession
 
     protected override void OnBinaryControl(ReadOnlySpan<byte> frame)
     {
+        // Cihaz sahibi kullanıyorsa destekçi yalnızca izler; olay anında atılır, bildirim beklenmez.
+        if (_arbiter.IsActiveNow) return;
         var permissions = CurrentPermissions;
         switch (frame[0])
         {

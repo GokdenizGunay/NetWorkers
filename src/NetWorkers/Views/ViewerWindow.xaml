@@ -32,7 +32,7 @@
         </ui:TitleBar>
 
         <!-- Görüntü -->
-        <Grid x:Name="Viewport" Grid.Row="2" Background="#101010" AllowDrop="True" ClipToBounds="True" Drop="OnViewportDrop">
+        <Grid x:Name="Viewport" Grid.Row="2" Background="#101010" ClipToBounds="True">
             <Viewbox x:Name="Scaler" Stretch="Uniform">
                 <Canvas x:Name="Surface" Background="Transparent" Width="1920" Height="1080" Focusable="True"
                         MouseMove="OnSurfaceMouseMove" MouseDown="OnSurfaceMouseDown" MouseUp="OnSurfaceMouseUp"
@@ -118,6 +118,8 @@
                 <ui:Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Click="OnToggleTransfersClicked" ToolTip="Aktarımlar" AutomationProperties.Name="Aktarımlar">
                     <ui:SymbolIcon Symbol="ArrowSwap20" FontSize="18" />
                 </ui:Button>
+
+                <v:ChatButton x:Name="ChatToggle" DockPanel.Dock="Left" />
 
                 <ui:Button DockPanel.Dock="Right" Content="Sonlandır" Foreground="White" Margin="6,0,0,0" Padding="12,5" FontSize="13"
                            Background="#C42B1C" MouseOverBackground="#D13A2A" PressedBackground="#A32316" BorderThickness="0" Click="OnEndClicked" />

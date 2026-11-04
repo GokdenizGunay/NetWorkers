@@ -135,6 +135,33 @@ public class EmergencyHotkeyTests
     }
 }
 
+public class OwnerPriorityTests
+{
+    [Fact]
+    public void Arbiter_HoldsForTwoSeconds()
+    {
+        var arbiter = new LocalInputArbiter();
+        Assert.False(arbiter.IsActive(10_000));
+        arbiter.Note(10_000);
+        Assert.True(arbiter.IsActive(10_000));
+        Assert.True(arbiter.IsActive(11_999));
+        Assert.False(arbiter.IsActive(12_000));
+        arbiter.Note(11_500);
+        Assert.True(arbiter.IsActive(13_000));
+    }
+
+    [Fact]
+    public void Guard_CountsOnlyPhysicalInput()
+    {
+        var arbiter = new LocalInputArbiter();
+        var guard = new HostInputGuard(arbiter);
+        guard.SimulateKey(0x41, false, injected: true);
+        Assert.False(arbiter.IsActiveNow);
+        guard.SimulateKey(0x41, false, injected: false);
+        Assert.True(arbiter.IsActiveNow);
+    }
+}
+
 public class SecureChannelTests
 {
     private static async Task<(SecureChannel A, SecureChannel B)> PairAsync(Identity a, Identity b, string? expected = null)

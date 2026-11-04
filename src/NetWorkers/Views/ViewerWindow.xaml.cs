@@ -30,6 +30,8 @@ public partial class ViewerWindow : FluentWindow
     private readonly DispatcherTimer _statsTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly ViewerKeyboardHook _keyboard;
+    private readonly ChatWindow _chat;
+    private bool _ownerActive;
     private readonly HashSet<(int Scan, bool Extended, int Vk)> _pressed = [];
     private IntPtr _handle;
     private WriteableBitmap? _bitmap;
@@ -83,6 +85,11 @@ public partial class ViewerWindow : FluentWindow
         session.Files.Activity += text => Dispatcher.BeginInvoke(() => ShowToast(text));
         Transfers.CancelRequested += info => session.Files.Cancel(info);
 
+        _chat = new ChatWindow(session, hideFromCapture: false, owner: this);
+        _chat.UnreadChanged += ChatToggle.SetUnread;
+        ChatToggle.Click += (_, _) => _chat.Toggle();
+        session.OwnerActiveChanged += active => Dispatcher.BeginInvoke(() => OnOwnerActive(active));
+
         _keyboard = new ViewerKeyboardHook(() => _handle, () => _permissions.Keyboard && !Dialogs.IsOpen, OnHookKey);
 
         _statsTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
@@ -100,6 +107,7 @@ public partial class ViewerWindow : FluentWindow
             ThemeService.UpdateWindow(this);
             _handle = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(_handle)?.AddHook(WndProc);
+            FileDropTarget.Enable(_handle, SendPaths);
             _keyboard.Start();
         };
         Deactivated += (_, _) => ReleasePressedKeys();
@@ -225,22 +233,37 @@ public partial class ViewerWindow : FluentWindow
             if (previous.AudioFromHost != p.AudioFromHost || previous.AudioFromSupporter != p.AudioFromSupporter) ShowToast("Ses izni değişti.");
         }
 
-        AccessText.Text = (p.Keyboard, p.Mouse) switch
-        {
-            (true, true) => "",
-            (false, false) => "Yalnızca izleme",
-            (true, false) => "Fare kapalı",
-            _ => "Klavye kapalı",
-        };
+        UpdateAccessText();
         SendFileButton.IsEnabled = p.FilesFromSupporter;
         RemoteFilesButton.IsEnabled = p.FilesFromHost;
-        Viewport.AllowDrop = p.FilesFromSupporter;
         SpeakerButton.IsEnabled = p.AudioFromHost;
         MicButton.IsEnabled = p.AudioFromSupporter;
         ClipButton.IsEnabled = p.ClipboardFromSupporter;
         UpdateCursorMode();
         ApplyMic();
         if (!p.Keyboard) ReleasePressedKeys();
+    }
+
+    private void UpdateAccessText()
+    {
+        AccessText.Text = _ownerActive
+            ? "Cihaz sahibi kullanıyor, yalnızca izleme"
+            : (_permissions.Keyboard, _permissions.Mouse) switch
+            {
+                (true, true) => "",
+                (false, false) => "Yalnızca izleme",
+                (true, false) => "Fare kapalı",
+                _ => "Klavye kapalı",
+            };
+    }
+
+    /// <summary>Cihaz sahibi araya girdi ya da 2 sn sonra kontrolü bıraktı.</summary>
+    private void OnOwnerActive(bool active)
+    {
+        _ownerActive = active;
+        UpdateAccessText();
+        UpdateCursorMode();
+        if (active) PlaceCursor(_remoteX, _remoteY, _remoteVisible);
     }
 
     private void NotifyChange(bool before, bool after, string name)
@@ -261,7 +284,7 @@ public partial class ViewerWindow : FluentWindow
     private void UpdateCursorMode()
     {
         // Fare izni varken kendi imleci gizlenir; yerine uzak imlecin şekli çizilir.
-        Surface.Cursor = _permissions.Mouse && RemoteCursor.Source != null ? Cursors.None : Cursors.Arrow;
+        Surface.Cursor = _permissions.Mouse && !_ownerActive && RemoteCursor.Source != null ? Cursors.None : Cursors.Arrow;
     }
 
     private (int X, int Y) ToRemote(MouseEventArgs e)
@@ -275,7 +298,7 @@ public partial class ViewerWindow : FluentWindow
         var (x, y) = ToRemote(e);
         _pointerInside = true;
         if (_fullscreen) RevealToolbarIfAtTop(e);
-        if (!_permissions.Mouse) return;
+        if (!_permissions.Mouse || _ownerActive) return;
         _session.SendMouseMove(x, y);
         _lastLocalMove = Environment.TickCount64;
         PlaceCursor(x, y, true);
@@ -340,7 +363,7 @@ public partial class ViewerWindow : FluentWindow
         _remoteY = y;
         _remoteVisible = visible;
         // Destekçi fareyi az önce oynattıysa yereldeki gecikmesiz konum geçerli; değilse (destek alan hareket ettiriyor) uzak konum.
-        if (!_permissions.Mouse || !_pointerInside || Environment.TickCount64 - _lastLocalMove > LocalCursorHoldMs)
+        if (!_permissions.Mouse || _ownerActive || !_pointerInside || Environment.TickCount64 - _lastLocalMove > LocalCursorHoldMs)
             PlaceCursor(x, y, visible);
     }
 
@@ -430,11 +453,6 @@ public partial class ViewerWindow : FluentWindow
     {
         var dialog = new OpenFileDialog { Title = "Karşı cihaza gönderilecek dosyalar", Multiselect = true };
         if (dialog.ShowDialog(this) == true) SendPaths(dialog.FileNames);
-    }
-
-    private void OnViewportDrop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) SendPaths(paths);
     }
 
     private void SendPaths(string[] paths)
@@ -536,6 +554,7 @@ public partial class ViewerWindow : FluentWindow
             // Kapatma düğmesi oturumu sonlandırır; session.Ended kapanışı tamamlar.
             _session.End();
         }
+        _chat.CloseForGood();
         _statsTimer.Stop();
         _toastTimer.Stop();
         _keyboard.Dispose();

@@ -181,6 +181,7 @@ public sealed unsafe class ScreenStreamer : IDisposable
         var repeats = maxRepeats;
         long lastEncode = 0;
         var failures = 0;
+        long firstFrameDeadline = 0;
 
         while (!_stop)
         {
@@ -199,6 +200,7 @@ public sealed unsafe class ScreenStreamer : IDisposable
                     Recreate();
                     hasFrame = false;
                     repeats = maxRepeats;
+                    firstFrameDeadline = _clock.ElapsedMilliseconds + 1000;
                 }
 
                 var tier = _encoderTier;
@@ -216,21 +218,25 @@ public sealed unsafe class ScreenStreamer : IDisposable
                 var now = _clock.ElapsedTicks * 10_000_000L / Stopwatch.Frequency;
                 if (result == CaptureResult.NewFrame)
                 {
-                    var source = _capture.Data;
-                    var stride = _capture.Stride;
-                    if (_halved)
-                    {
-                        ColorConvert.HalveBgra((byte*)source, stride, _videoWidth, _videoHeight, _halfBuffer, _videoWidth * 4);
-                        source = (IntPtr)_halfBuffer;
-                        stride = _videoWidth * 4;
-                    }
-                    _encoder!.Encode(source, stride, now, OnEncoded);
-                    _encoderInputs++;
+                    EncodeFrame(_capture.Data, _capture.Stride, now);
                     hasFrame = true;
                     repeats = 0;
                     lastEncode = _clock.ElapsedMilliseconds;
                     failures = 0;
                     CheckEncoderHealth();
+                }
+                else if (!hasFrame && _capture is DxgiCapture && _currentMonitor is { } monitor && _clock.ElapsedMilliseconds >= firstFrameDeadline)
+                {
+                    // Ekran kapalıyken DXGI hiç kare vermez; destekçi "bekleniyor"da kalmasın diye bir kare GDI ile alınır.
+                    firstFrameDeadline = _clock.ElapsedMilliseconds + 2000;
+                    using var gdi = new GdiCapture(monitor);
+                    if (gdi.Width == _capture.Width && gdi.Height == _capture.Height && gdi.Acquire(0) == CaptureResult.NewFrame)
+                    {
+                        EncodeFrame(gdi.Data, gdi.Stride, now);
+                        hasFrame = true;
+                        repeats = 0;
+                        lastEncode = _clock.ElapsedMilliseconds;
+                    }
                 }
                 else if (hasFrame && repeats < maxRepeats && _clock.ElapsedMilliseconds - lastEncode >= repeatIntervalMs)
                 {
@@ -263,6 +269,18 @@ public sealed unsafe class ScreenStreamer : IDisposable
             }
         }
         DisposeMedia();
+    }
+
+    private void EncodeFrame(IntPtr source, int stride, long timestamp)
+    {
+        if (_halved)
+        {
+            ColorConvert.HalveBgra((byte*)source, stride, _videoWidth, _videoHeight, _halfBuffer, _videoWidth * 4);
+            source = (IntPtr)_halfBuffer;
+            stride = _videoWidth * 4;
+        }
+        _encoder!.Encode(source, stride, timestamp, OnEncoded);
+        _encoderInputs++;
     }
 
     /// <summary>Girdi aldığı hâlde çıktı vermeyen donanım kodlayıcıyı bırakıp bir alt seçeneğe geçer.</summary>

@@ -19,6 +19,7 @@ public partial class HostBarWindow : Window
 {
     private readonly HostSession _session;
     private readonly FrameOverlay _frame = new();
+    private readonly ChatWindow _chat;
     private readonly DispatcherTimer _topmost;
     private MonitorInfo? _monitor;
     private bool _userMoved;
@@ -32,6 +33,13 @@ public partial class HostBarWindow : Window
         PeerText.Text = $"{session.Peer.Label} bağlı";
         PeerText.ToolTip = session.Peer.Label;
         CodeText.Text = $"Ctrl+Alt+K ile her an sonlandırabilirsiniz · Bağlantı kodu: {session.Peer.SessionCode}";
+
+        // Destek alanın sohbet penceresi ekran yakalamaya girmez: destekçi yalnızca kendisininkini görür.
+        _chat = new ChatWindow(session, hideFromCapture: true, owner: null);
+        _chat.UnreadChanged += ChatToggle.SetUnread;
+        ChatToggle.Click += (_, _) => _chat.Toggle();
+        session.OwnerActiveChanged += active => Dispatcher.BeginInvoke(() =>
+            PeerText.Text = active ? "Kontrol sizde, destekçi izliyor" : $"{session.Peer.Label} bağlı");
 
         session.MonitorChanged += monitor => Dispatcher.BeginInvoke(() => OnMonitor(monitor));
         session.Files.TransferAdded += info => Dispatcher.BeginInvoke(() =>
@@ -57,13 +65,12 @@ public partial class HostBarWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         SizeChanged += (_, _) => Reposition();
-        AllowDrop = true;
-        Drop += OnDrop;
 
         _topmost = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(3) };
         _topmost.Tick += (_, _) =>
         {
             _frame.KeepOnTop();
+            _chat.KeepOnTop();
             SetWindowPos(new WindowInteropHelper(this).Handle, HwndTopmost, 0, 0, 0, 0, SwpNoActivate | SwpNoMove | SwpNoSize);
         };
         _topmost.Start();
@@ -77,6 +84,8 @@ public partial class HostBarWindow : Window
         SetWindowLongPtr(handle, GwlExStyle, new IntPtr(style | WsExNoActivate | WsExToolWindow));
         // Panel yalnızca destek alana görünür; destekçinin görüntüsüne girmez. Eski Windows'ta WDA_MONITOR içeriği siyah gösterir.
         SetWindowDisplayAffinity(handle, Environment.OSVersion.Version.Build >= 19041 ? WdaExcludeFromCapture : WdaMonitor);
+        // Panel yalnızca destek alana görünür; destekçinin görüntüsüne girmez.
+        FileDropTarget.Enable(handle, SendPaths);
         OnMonitor(_session.CurrentMonitor ?? Monitors.List().First());
         Apply();
     }
@@ -162,11 +171,6 @@ public partial class HostBarWindow : Window
         if (dialog.ShowDialog() == true) SendPaths(dialog.FileNames);
     }
 
-    private void OnDrop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) SendPaths(paths);
-    }
-
     private void SendPaths(string[] paths)
     {
         if (_session.CurrentPermissions.FilesFromHost)
@@ -181,6 +185,7 @@ public partial class HostBarWindow : Window
         _closing = true;
         _topmost.Stop();
         _frame.Hide();
+        _chat.CloseForGood();
         Close();
     }
 

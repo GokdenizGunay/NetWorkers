@@ -40,6 +40,15 @@ public static class InstancePipe
         }
     }
 
+    /// <summary>Yönetici olarak çalışan örneğe aynı kullanıcının normal yetkili ikinci açılışı da ulaşabilsin.</summary>
+    private static PipeSecurity Security()
+    {
+        var security = new PipeSecurity();
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        security.AddAccessRule(new PipeAccessRule(identity.User!, PipeAccessRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+        return security;
+    }
+
     public static void Listen(Action<string> received)
     {
         new Thread(() =>
@@ -48,7 +57,8 @@ public static class InstancePipe
             {
                 try
                 {
-                    using var server = new NamedPipeServerStream(NameFor(AppPaths.Instance), PipeDirection.In, 1);
+                    using var server = NamedPipeServerStreamAcl.Create(NameFor(AppPaths.Instance), PipeDirection.In, 1,
+                        PipeTransmissionMode.Byte, PipeOptions.None, 0, 0, Security());
                     server.WaitForConnection();
                     using var reader = new StreamReader(server, Encoding.UTF8);
                     var message = reader.ReadToEnd();

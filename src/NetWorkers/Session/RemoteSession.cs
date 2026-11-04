@@ -42,6 +42,18 @@ public abstract class RemoteSession : IDisposable
     public AudioLink Audio { get; }
     public ClipboardLink? Clipboard { get; private set; }
 
+    /// <summary>Karşıdan sohbet mesajı geldi (ağ iş parçacığında).</summary>
+    public event Action<string>? ChatReceived;
+
+    public const int MaxChatLength = 4000;
+
+    /// <summary>Sohbet mesajı gönderir.</summary>
+    public void SendChat(string text)
+    {
+        if (Closing || string.IsNullOrWhiteSpace(text)) return;
+        SendPacket(new ChatPacket { Text = text.Length > MaxChatLength ? text[..MaxChatLength] : text });
+    }
+
     /// <summary>Oturum bitti: açıklama ve kapanışı karşı tarafın başlatıp başlatmadığı. Bir kez tetiklenir, ağ iş parçacığındadır.</summary>
     public event Action<string?, bool>? Ended;
 
@@ -144,6 +156,12 @@ public abstract class RemoteSession : IDisposable
                 if (packet is SessionEnd end)
                 {
                     Finish(end.Reason, byPeer: true, notify: false);
+                    return;
+                }
+                if (packet is ChatPacket chat)
+                {
+                    var text = chat.Text.Trim();
+                    if (text.Length > 0) ChatReceived?.Invoke(text.Length > MaxChatLength ? text[..MaxChatLength] : text);
                     return;
                 }
                 if (packet != null) OnPacket(packet);

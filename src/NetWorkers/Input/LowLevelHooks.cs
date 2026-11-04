@@ -208,6 +208,22 @@ public abstract class HookThread : IDisposable
 }
 
 /// <summary>
+/// Cihaz sahibinin önceliği: fiziksel klavye ya da fare kullanıldığında destekçinin kontrolü durur, ekran izlenmeye devam eder.
+/// <see cref="HoldMs"/> boyunca fiziksel giriş olmazsa kontrol kendiliğinden geri döner. Sohbet yazmak da fiziksel giriştir.
+/// </summary>
+public sealed class LocalInputArbiter
+{
+    public const int HoldMs = 2000;
+    private long _lastInput = long.MinValue / 2;
+
+    public void Note(long now) => Volatile.Write(ref _lastInput, now);
+
+    public bool IsActive(long now) => now - Volatile.Read(ref _lastInput) < HoldMs;
+
+    public bool IsActiveNow => IsActive(Environment.TickCount64);
+}
+
+/// <summary>
 /// Destek alan tarafın güvenlik kancası.
 ///  - Ctrl+Alt+K: yalnızca fiziksel klavyeden gelirse oturumu sonlandırır. Destekçinin gönderdiği tuşlar Windows'ta "enjekte" diye
 ///    işaretlidir (LLKHF_INJECTED); aynı kombinasyonu destekçi basarsa hiçbir etkisi olmaz. Değiştirici tuşlar da yalnızca
@@ -227,14 +243,16 @@ public sealed class HostInputGuard : HookThread
     private const uint VkMenu = 0x12;
     private const int WmMouseMove = 0x0200;
 
+    private readonly LocalInputArbiter? _arbiter;
     private bool _ctrl;
     private bool _alt;
 
     /// <summary>Fiziksel Ctrl+Alt+K basıldı (kanca iş parçacığında; hemen dönmelidir).</summary>
     public event Action? EmergencyStop;
 
-    public HostInputGuard() : base(keyboard: true, mouse: true)
+    public HostInputGuard(LocalInputArbiter? arbiter = null) : base(keyboard: true, mouse: true)
     {
+        _arbiter = arbiter;
     }
 
     protected override bool OnKeyboard(int message, uint vk, uint scan, uint flags)
@@ -242,6 +260,7 @@ public sealed class HostInputGuard : HookThread
         var injected = (flags & LlkhfInjected) != 0;
         if (injected) return IsOwnProcessWindow(GetForegroundWindow());
 
+        _arbiter?.Note(Environment.TickCount64);
         var down = message is WmKeyDown or WmSysKeyDown;
         switch (vk)
         {
@@ -264,7 +283,12 @@ public sealed class HostInputGuard : HookThread
 
     protected override bool OnMouse(int message, int x, int y, uint flags)
     {
-        if ((flags & LlmhfInjected) == 0 || message == WmMouseMove) return false;
+        if ((flags & LlmhfInjected) == 0)
+        {
+            _arbiter?.Note(Environment.TickCount64);
+            return false;
+        }
+        if (message == WmMouseMove) return false;
         var point = new Point { X = x, Y = y };
         return IsOwnProcessWindow(WindowFromPoint(point));
     }

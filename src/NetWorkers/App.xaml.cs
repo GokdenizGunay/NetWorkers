@@ -53,6 +53,23 @@ public partial class App : Application
             else if (e.Args[i] == "--log") AppPaths.LoggingEnabled = true;
         }
         AppPaths.Initialize(instance);
+        var mutexName = $@"Local\{AppPaths.AppId}-{AppPaths.Instance}";
+
+        // Her açılışta yönetici olarak: yönetici pencereleri de kullanılabilsin. Çalışan bir örnek varsa boşuna UAC sorulmaz.
+        if (!Elevation.IsElevated && !e.Args.Contains(Elevation.TriedArgument) && !e.Args.Contains(Elevation.SkipArgument))
+        {
+            if (updatedFrom == null && SingleInstance.IsRunning(mutexName))
+            {
+                InstancePipe.Send("");
+                Shutdown();
+                return;
+            }
+            if (Elevation.TryRelaunch(e.Args))
+            {
+                Shutdown();
+                return;
+            }
+        }
 
         // Güncellemeden sonra: eski sürüm kapanıp tek örnek kilidini bırakana kadar bekle, eski exe'yi sil.
         Version? updatedFromVersion = null;
@@ -64,7 +81,15 @@ public partial class App : Application
         }
 
         // Tek örnek: ikinci kez açılırsa çalışan örneğin penceresi öne gelir.
-        _mutex = new Mutex(true, $@"Local\{AppPaths.AppId}-{AppPaths.Instance}", out var isFirst);
+        var isFirst = false;
+        try
+        {
+            _mutex = new Mutex(true, mutexName, out isFirst);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Yönetici olarak çalışan örneğin kilidi: normal yetkili bu süreç ikinci örnektir.
+        }
         if (!isFirst)
         {
             InstancePipe.Send("");
