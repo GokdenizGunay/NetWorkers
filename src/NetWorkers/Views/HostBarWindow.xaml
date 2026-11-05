@@ -10,117 +10,253 @@
         UseLayoutRounding="True">
     <Window.Resources>
         <Style x:Key="RowTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         </Style>
-        <Style x:Key="Choice" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="MinWidth" Value="0" />
+        <Style x:Key="RowIcon" TargetType="ui:SymbolIcon">
+            <Setter Property="FontSize" Value="16" />
             <Setter Property="Margin" Value="0,0,10,0" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="Row" TargetType="Grid">
+            <Setter Property="Margin" Value="12,0,10,0" />
+            <Setter Property="MinHeight" Value="38" />
+        </Style>
+        <Style x:Key="Line" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        </Style>
+        <!-- Yön seçimi: tek satıra sığan üçlü seçici -->
+        <Style x:Key="SegmentBox" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="Segment" TargetType="RadioButton">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bg" CornerRadius="5" Padding="9,3" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#0F6CBD" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
-    <!-- Kenar boşluğu gölge içindir; saydam olduğu için tıklamalar alttaki pencereye geçer. -->
-    <Border Margin="14,0,14,14" CornerRadius="0,0,10,10" BorderThickness="1,0,1,1" Width="470"
-            Background="{DynamicResource ApplicationBackgroundBrush}"
-            BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.35" />
-        </Border.Effect>
-        <StackPanel>
-            <Grid x:Name="DragArea" Margin="12,8" Background="Transparent" MouseLeftButtonDown="OnDragStart" Cursor="SizeWE">
+    <!-- Kenar boşluğu askıda görünüm ve gölge içindir; saydam olduğu için tıklamalar alttaki pencereye geçer. -->
+    <StackPanel>
+        <Border x:Name="BarRoot" Margin="14,10,14,14" CornerRadius="10" BorderThickness="1" Width="470"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.35" />
+            </Border.Effect>
+            <StackPanel>
+                <Grid x:Name="DragArea" Margin="12,8" Background="Transparent" MouseLeftButtonDown="OnDragStart" Cursor="SizeAll">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#1E8FFF" VerticalAlignment="Center"
+                             ToolTip="Mavi: kontrol destekçide. Açık gri: kontrol sizde." />
+                    <TextBlock x:Name="PeerText" Grid.Column="1" Margin="8,0,8,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <v:ChatButton x:Name="ChatToggle" Grid.Column="2" Margin="0,0,6,0" />
+                    <ui:Button x:Name="ToggleButton" Grid.Column="3" Content="Kontrolleri göster" Appearance="Secondary" Cursor="Arrow"
+                               Padding="10,5" FontSize="13" Margin="0,0,6,0" Click="OnToggleClicked" />
+                    <ui:Button Grid.Column="4" Content="Sonlandır" Appearance="Secondary" Cursor="Arrow"
+                               Padding="10,5" FontSize="13" ToolTip="Oturumu sonlandır (Ctrl+Alt+K)" Click="OnEndClicked" />
+                </Grid>
+
+                <StackPanel x:Name="ControlsPanel" Visibility="Collapsed" Margin="10,0,10,10">
+                    <!-- Erişim -->
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="Desktop20" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Ekran paylaşımı" Style="{StaticResource RowTitle}" />
+                                <ui:ToggleSwitch x:Name="ScreenSwitch" Grid.Column="2" AutomationProperties.Name="Ekran paylaşımı" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                            <Border Style="{StaticResource Line}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="Keyboard20" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Klavye erişimi" Style="{StaticResource RowTitle}" />
+                                <ui:ToggleSwitch x:Name="KeyboardSwitch" Grid.Column="2" AutomationProperties.Name="Klavye erişimi" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                            <Border Style="{StaticResource Line}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="CursorClick20" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Fare erişimi" Style="{StaticResource RowTitle}" />
+                                <ui:ToggleSwitch x:Name="MouseSwitch" Grid.Column="2" AutomationProperties.Name="Fare erişimi" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Paylaşım ve yönü -->
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="Document20" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Dosya" Style="{StaticResource RowTitle}" />
+                                <Border x:Name="FilesChoices" Grid.Column="2" Style="{StaticResource SegmentBox}" Margin="0,0,10,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="FilesFromMe" GroupName="Files" Content="Benden" ToolTip="Benden destekçiye" Style="{StaticResource Segment}" Click="OnChanged" AutomationProperties.Name="Dosya: benden destekçiye" />
+                                        <RadioButton x:Name="FilesToMe" GroupName="Files" Content="Bana" ToolTip="Destekçiden bana" Style="{StaticResource Segment}" Click="OnChanged" AutomationProperties.Name="Dosya: destekçiden bana" />
+                                        <RadioButton x:Name="FilesBoth" GroupName="Files" Content="Çift yönlü" Style="{StaticResource Segment}" IsChecked="True" Click="OnChanged" AutomationProperties.Name="Dosya: çift yönlü" />
+                                    </StackPanel>
+                                </Border>
+                                <ui:ToggleSwitch x:Name="FilesSwitch" Grid.Column="3" AutomationProperties.Name="Dosya transferi" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                            <Border Style="{StaticResource Line}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="ClipboardPaste20" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Pano" Style="{StaticResource RowTitle}" />
+                                <Border x:Name="ClipChoices" Grid.Column="2" Style="{StaticResource SegmentBox}" Margin="0,0,10,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="ClipFromMe" GroupName="Clip" Content="Benden" ToolTip="Benden destekçiye" Style="{StaticResource Segment}" Click="OnChanged" AutomationProperties.Name="Pano: benden destekçiye" />
+                                        <RadioButton x:Name="ClipToMe" GroupName="Clip" Content="Bana" ToolTip="Destekçiden bana" Style="{StaticResource Segment}" Click="OnChanged" AutomationProperties.Name="Pano: destekçiden bana" />
+                                        <RadioButton x:Name="ClipBoth" GroupName="Clip" Content="Çift yönlü" Style="{StaticResource Segment}" IsChecked="True" Click="OnChanged" AutomationProperties.Name="Pano: çift yönlü" />
+                                    </StackPanel>
+                                </Border>
+                                <ui:ToggleSwitch x:Name="ClipSwitch" Grid.Column="3" AutomationProperties.Name="Pano" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                            <Border Style="{StaticResource Line}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="Speaker220" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Ses" Style="{StaticResource RowTitle}" />
+                                <Border x:Name="AudioChoices" Grid.Column="2" Style="{StaticResource SegmentBox}" Margin="0,0,10,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="AudioFromMe" GroupName="Audio" Content="Benden" ToolTip="Benden destekçiye" Style="{StaticResource Segment}" IsChecked="True" Click="OnChanged" AutomationProperties.Name="Ses: benden destekçiye" />
+                                        <RadioButton x:Name="AudioToMe" GroupName="Audio" Content="Bana" ToolTip="Destekçiden bana" Style="{StaticResource Segment}" Click="OnChanged" AutomationProperties.Name="Ses: destekçiden bana" />
+                                        <RadioButton x:Name="AudioBoth" GroupName="Audio" Content="Çift yönlü" Style="{StaticResource Segment}" Click="OnChanged" AutomationProperties.Name="Ses: çift yönlü" />
+                                    </StackPanel>
+                                </Border>
+                                <ui:ToggleSwitch x:Name="AudioSwitch" Grid.Column="3" AutomationProperties.Name="Ses aktarımı" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                            <WrapPanel x:Name="AudioSources" Margin="38,0,10,6">
+                                <CheckBox x:Name="SystemAudioBox" Content="Bilgisayar sesi" IsChecked="True" MinWidth="0" Margin="0,0,16,0" FontSize="12.5" Click="OnChanged" />
+                                <CheckBox x:Name="MicBox" Content="Mikrofonum" MinWidth="0" FontSize="12.5" Click="OnChanged" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Devir süresi -->
+                    <Border Style="{StaticResource Card}">
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:SymbolIcon Symbol="Timer20" Style="{StaticResource RowIcon}" />
+                            <TextBlock Grid.Column="1" Text="Şu süre sonra destekçiye devret" Style="{StaticResource RowTitle}"
+                                       ToolTip="Klavye ve fareyi bıraktıktan sonra. 0: destekçi hiç bekletilmez." />
+                            <Slider x:Name="HandoverSlider" Grid.Column="2" Width="110" Minimum="0" Maximum="30" SmallChange="1" LargeChange="5"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0,0,0"
+                                    AutomationProperties.Name="Destekçiye devretme süresi (saniye)" ValueChanged="OnHandoverChanged" />
+                            <TextBlock x:Name="HandoverText" Grid.Column="3" Width="36" TextAlignment="Right" Style="{StaticResource RowTitle}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Dosyalar -->
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Content="Alınan dosyalar" Appearance="Transparent" Padding="8,4" FontSize="12.5" Click="OnOpenFolderClicked" />
+                        <ui:Button x:Name="SendButton" Content="Dosya gönder" Padding="10,4" FontSize="12.5" HorizontalAlignment="Left"
+                                   Icon="{ui:SymbolIcon DocumentArrowUp20}" Click="OnSendFileClicked" />
+                    </DockPanel>
+                    <TextBlock x:Name="ActivityText" FontSize="12" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <ScrollViewer x:Name="TransfersScroll" MaxHeight="150" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <v:TransfersView x:Name="Transfers" />
+                    </ScrollViewer>
+
+                    <TextBlock x:Name="CodeText" FontSize="11.5" Margin="2,8,0,0" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Destekçi dosyalara bakarken görünür -->
+        <Border x:Name="Notice" Margin="14,-6,14,14" Width="470" Padding="14,8,8,8" CornerRadius="10" BorderThickness="1" Visibility="Collapsed"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.35" />
+            </Border.Effect>
+            <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Ellipse Width="9" Height="9" Fill="#1E8FFF" VerticalAlignment="Center" />
-                <TextBlock x:Name="PeerText" Grid.Column="1" Margin="8,0,8,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                <TextBlock x:Name="NoticeText" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <v:ChatButton x:Name="ChatToggle" Grid.Column="2" Margin="0,0,6,0" />
-                <ui:Button x:Name="ToggleButton" Grid.Column="3" Content="Kontrolleri göster" Foreground="White" Cursor="Arrow"
-                           Background="#0F6CBD" MouseOverBackground="#1A7DD0" PressedBackground="#0C5A9E" BorderThickness="0"
-                           Padding="10,5" FontSize="13" Margin="0,0,6,0" Click="OnToggleClicked" />
-                <ui:Button Grid.Column="4" Content="Sonlandır" Foreground="White" Cursor="Arrow"
-                           Background="#C42B1C" MouseOverBackground="#D13A2A" PressedBackground="#A32316" BorderThickness="0"
-                           Padding="10,5" FontSize="13" ToolTip="Oturumu sonlandır (Ctrl+Alt+K)" Click="OnEndClicked" />
+                <ui:Button Grid.Column="1" Content="Ayarlar..." Appearance="Secondary" Padding="10,5" Margin="10,0,0,0" FontSize="12.5"
+                           VerticalAlignment="Center" Click="OnNoticeSettingsClicked" />
             </Grid>
-
-            <StackPanel x:Name="ControlsPanel" Visibility="Collapsed" Margin="14,2,14,12">
-                <Separator Margin="0,0,0,8" />
-
-                <!-- Ekran -->
-                <Grid Margin="0,4">
-                    <TextBlock Text="Ekran paylaşımı" Style="{StaticResource RowTitle}" />
-                    <ui:ToggleSwitch x:Name="ScreenSwitch" AutomationProperties.Name="Ekran paylaşımı" HorizontalAlignment="Right" IsChecked="True" Click="OnChanged" />
-                </Grid>
-                <Grid Margin="0,4">
-                    <TextBlock Text="Klavye erişimi" Style="{StaticResource RowTitle}" />
-                    <ui:ToggleSwitch x:Name="KeyboardSwitch" AutomationProperties.Name="Klavye erişimi" HorizontalAlignment="Right" IsChecked="True" Click="OnChanged" />
-                </Grid>
-                <Grid Margin="0,4">
-                    <TextBlock Text="Fare erişimi" Style="{StaticResource RowTitle}" />
-                    <ui:ToggleSwitch x:Name="MouseSwitch" AutomationProperties.Name="Fare erişimi" HorizontalAlignment="Right" IsChecked="True" Click="OnChanged" />
-                </Grid>
-
-                <!-- Dosya -->
-                <Grid Margin="0,6,0,2">
-                    <TextBlock Text="Dosya transferi" Style="{StaticResource RowTitle}" />
-                    <ui:ToggleSwitch x:Name="FilesSwitch" AutomationProperties.Name="Dosya transferi" HorizontalAlignment="Right" IsChecked="True" Click="OnChanged" />
-                </Grid>
-                <WrapPanel x:Name="FilesChoices" Margin="0,0,0,2">
-                    <RadioButton x:Name="FilesFromMe" GroupName="Files" Content="Benden destekçiye" Style="{StaticResource Choice}" Click="OnChanged" />
-                    <RadioButton x:Name="FilesToMe" GroupName="Files" Content="Destekçiden bana" Style="{StaticResource Choice}" Click="OnChanged" />
-                    <RadioButton x:Name="FilesBoth" GroupName="Files" Content="Çift yönlü" Style="{StaticResource Choice}" IsChecked="True" Click="OnChanged" />
-                </WrapPanel>
-
-                <!-- Pano -->
-                <Grid Margin="0,6,0,2">
-                    <TextBlock Text="Pano" Style="{StaticResource RowTitle}" />
-                    <ui:ToggleSwitch x:Name="ClipSwitch" AutomationProperties.Name="Pano" HorizontalAlignment="Right" IsChecked="True" Click="OnChanged" />
-                </Grid>
-                <WrapPanel x:Name="ClipChoices" Margin="0,0,0,2">
-                    <RadioButton x:Name="ClipFromMe" GroupName="Clip" Content="Benden destekçiye" Style="{StaticResource Choice}" Click="OnChanged" />
-                    <RadioButton x:Name="ClipToMe" GroupName="Clip" Content="Destekçiden bana" Style="{StaticResource Choice}" Click="OnChanged" />
-                    <RadioButton x:Name="ClipBoth" GroupName="Clip" Content="Çift yönlü" Style="{StaticResource Choice}" IsChecked="True" Click="OnChanged" />
-                </WrapPanel>
-
-                <!-- Ses -->
-                <Grid Margin="0,6,0,2">
-                    <TextBlock Text="Ses aktarımı" Style="{StaticResource RowTitle}" />
-                    <ui:ToggleSwitch x:Name="AudioSwitch" AutomationProperties.Name="Ses aktarımı" HorizontalAlignment="Right" IsChecked="True" Click="OnChanged" />
-                </Grid>
-                <WrapPanel x:Name="AudioChoices" Margin="0,0,0,2">
-                    <RadioButton x:Name="AudioFromMe" GroupName="Audio" Content="Benden destekçiye" Style="{StaticResource Choice}" IsChecked="True" Click="OnChanged" />
-                    <RadioButton x:Name="AudioToMe" GroupName="Audio" Content="Destekçiden bana" Style="{StaticResource Choice}" Click="OnChanged" />
-                    <RadioButton x:Name="AudioBoth" GroupName="Audio" Content="Çift yönlü" Style="{StaticResource Choice}" Click="OnChanged" />
-                </WrapPanel>
-                <WrapPanel x:Name="AudioSources" Margin="0,2,0,2">
-                    <CheckBox x:Name="SystemAudioBox" Content="Bilgisayar sesi" IsChecked="True" MinWidth="0" Margin="0,0,16,0" FontSize="12.5" Click="OnChanged" />
-                    <CheckBox x:Name="MicBox" Content="Mikrofonum" MinWidth="0" FontSize="12.5" Click="OnChanged" />
-                </WrapPanel>
-
-                <Separator Margin="0,8" />
-
-                <!-- Dosyalar -->
-                <DockPanel>
-                    <ui:Button DockPanel.Dock="Right" Content="Alınan dosyalar" Appearance="Transparent" Padding="8,4" FontSize="12.5" Click="OnOpenFolderClicked" />
-                    <ui:Button x:Name="SendButton" Content="Dosya gönder" Padding="10,4" FontSize="12.5" HorizontalAlignment="Left"
-                               Icon="{ui:SymbolIcon DocumentArrowUp20}" Click="OnSendFileClicked" />
-                </DockPanel>
-                <TextBlock x:Name="ActivityText" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <ScrollViewer x:Name="TransfersScroll" MaxHeight="150" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                    <v:TransfersView x:Name="Transfers" />
-                </ScrollViewer>
-
-                <TextBlock x:Name="CodeText" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-            </StackPanel>
-        </StackPanel>
-    </Border>
+        </Border>
+    </StackPanel>
 </Window>

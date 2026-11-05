@@ -17,6 +17,8 @@ public sealed class HostSession : RemoteSession
     private readonly InputInjector _injector = new();
     private readonly HostInputGuard? _guard;
     private readonly LocalInputArbiter _arbiter = new();
+    private readonly ManualResetEventSlim _activityWake = new();
+    private volatile bool _pointerVisible;
     private SessionPermissions _permissions;
 
     public override bool IsHost => true;
@@ -37,8 +39,40 @@ public sealed class HostSession : RemoteSession
     /// <summary>Cihaz sahibi kontrolü aldı/bıraktı.</summary>
     public event Action<bool>? OwnerActiveChanged;
 
+    /// <summary>Destekçinin mavi imleci: konum (paylaşılan ekrana göre) ve görünürlük (ağ iş parçacığında).</summary>
+    public event Action<int, int, bool>? SupporterPointer;
+
+    /// <summary>Gizli pencerelerin tıklama alması gerekip gerekmediği değişti.</summary>
+    public event Action<bool>? PanelInUseChanged;
+
+    /// <summary>Cihaz sahibi boştayken giriş yaptı (kanca iş parçacığında): true ise olay tıklamadır, panel hemen tıklanabilir olmalı.</summary>
+    public event Action<bool>? PanelNeeded;
+
+    public bool PanelInUse => _arbiter.IsPanelInUse(Environment.TickCount64);
+
+    /// <summary>Cihaz sahibi bıraktıktan sonra kontrolün destekçiye dönmesi için geçen süre.</summary>
+    public int HandoverMs
+    {
+        get => _arbiter.HoldMs;
+        set
+        {
+            _arbiter.HoldMs = value;
+            _activityWake.Set();
+        }
+    }
+
     /// <summary>Fiziksel girişi Windows olayı olmadan sınamak için.</summary>
-    internal void SimulateLocalInput() => _arbiter.Note(Environment.TickCount64);
+    internal void SimulateLocalInput()
+    {
+        _arbiter.Note(Environment.TickCount64);
+        _activityWake.Set();
+    }
+
+    private void OnLocalInput(bool panelWasIdle, bool click)
+    {
+        _activityWake.Set();
+        if (panelWasIdle) PanelNeeded?.Invoke(click);
+    }
 
     /// <param name="installGuard">Testler dışında her zaman true: Ctrl+Alt+K ve panel koruması.</param>
     public HostSession(Guid id, SessionPeer peer, SessionLanes lanes, string saveFolder, SessionPermissions permissions, VideoQuality quality, bool installGuard = true)
@@ -56,6 +90,7 @@ public sealed class HostSession : RemoteSession
         {
             _guard = new HostInputGuard(_arbiter);
             _guard.EmergencyStop += () => End("Destek alan oturumu Ctrl+Alt+K ile sonlandırdı.");
+            _guard.LocalInput += OnLocalInput;
         }
     }
 
@@ -66,22 +101,70 @@ public sealed class HostSession : RemoteSession
         SendPacket(new PermissionsPacket { Permissions = CurrentPermissions });
         _streamer.Start();
         Spawn("OwnerActivity", OwnerActivityLoop);
+#if DEBUG
+        // Fiziksel fareye dokunmadan cihaz sahibi önceliğini denemek için: bu dosya varken sahip kullanıyor sayılır.
+        if (Environment.GetEnvironmentVariable("NW_FAKE_OWNER") is { } file)
+            Spawn("FakeOwner", () =>
+            {
+                while (!Closing)
+                {
+                    if (System.IO.File.Exists(file)) SimulateLocalInput();
+                    Thread.Sleep(200);
+                }
+            });
+#endif
     }
 
-    /// <summary>Durum değişimini bildirir ve kontrol alınırken destekçinin basılı bıraktığı tuşları bırakır.</summary>
+    /// <summary>
+    /// Durum değişimini bildirir ve kontrol alınırken destekçinin basılı bıraktığı tuşları bırakır. Düzenli yoklama yapmaz:
+    /// kanca uyandırır, sonra yalnızca bir sonraki değişim anına kadar bekler.
+    /// </summary>
     private void OwnerActivityLoop()
     {
         var active = false;
+        var panelInUse = false;
         while (!Closing)
         {
-            Thread.Sleep(50);
-            var now = _arbiter.IsActiveNow;
-            if (now == active) continue;
-            active = now;
-            if (active) _injector.ReleaseAll();
-            SendPacket(new OwnerActivityPacket { Active = active });
-            OwnerActiveChanged?.Invoke(active);
+            // Önce sıfırlanır: bu noktadan sonra gelen giriş beklemeyi hemen bitirir.
+            _activityWake.Reset();
+            var now = Environment.TickCount64;
+            var isActive = _arbiter.IsActive(now);
+            if (isActive != active)
+            {
+                active = isActive;
+                if (active) _injector.ReleaseAll();
+                else HidePointer();
+                SendPacket(new OwnerActivityPacket { Active = active });
+                OwnerActiveChanged?.Invoke(active);
+            }
+            var inUse = _arbiter.IsPanelInUse(now);
+            if (inUse != panelInUse)
+            {
+                panelInUse = inUse;
+                PanelInUseChanged?.Invoke(inUse);
+            }
+            var next = _arbiter.NextChangeIn(now);
+            _activityWake.Wait(next < 0 ? 500 : Math.Min(next, 500));
         }
+    }
+
+    private void HidePointer()
+    {
+        if (!_pointerVisible) return;
+        _pointerVisible = false;
+        SupporterPointer?.Invoke(0, 0, false);
+    }
+
+    /// <summary>Kontrol duraklatılmışken gelen konum: hiçbir yere uygulanmaz, yalnızca çizilir.</summary>
+    private void OnPointerHint(int x, int y, bool visible)
+    {
+        if (!visible || !_arbiter.IsActiveNow || !CurrentPermissions.Mouse)
+        {
+            HidePointer();
+            return;
+        }
+        _pointerVisible = true;
+        SupporterPointer?.Invoke(x, y, true);
     }
 
     /// <summary>Destek alanın panelden yaptığı değişiklik: anında uygulanır ve destekçiye bildirilir.</summary>
@@ -96,6 +179,7 @@ public sealed class HostSession : RemoteSession
         }
         // İzin kapandığında basılı kalan tuş ya da düğme kalmasın.
         if ((previous.Keyboard && !permissions.Keyboard) || (previous.Mouse && !permissions.Mouse)) _injector.ReleaseAll();
+        if (!permissions.Mouse) HidePointer();
         if (Closing) return;
         SendPacket(new PermissionsPacket { Permissions = permissions });
     }
@@ -115,6 +199,11 @@ public sealed class HostSession : RemoteSession
 
     protected override void OnBinaryControl(ReadOnlySpan<byte> frame)
     {
+        if (frame[0] == Frame.PointerHint)
+        {
+            if (frame.Length >= 6) OnPointerHint(Frame.ReadU16(frame[1..]), Frame.ReadU16(frame[3..]), frame[5] != 0);
+            return;
+        }
         // Cihaz sahibi kullanıyorsa destekçi yalnızca izler; olay anında atılır, bildirim beklenmez.
         if (_arbiter.IsActiveNow) return;
         var permissions = CurrentPermissions;

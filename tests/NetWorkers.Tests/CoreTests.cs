@@ -150,6 +150,81 @@ public class OwnerPriorityTests
         Assert.True(arbiter.IsActive(13_000));
     }
 
+    [Theory]
+    [InlineData(500, 500)]
+    [InlineData(10_000, 10_000)]
+    [InlineData(99_000, LocalInputArbiter.MaxHoldMs)]
+    [InlineData(-5, 0)]
+    public void Arbiter_HoldIsAdjustableAndClamped(int requested, int expected)
+    {
+        var arbiter = new LocalInputArbiter { HoldMs = requested };
+        Assert.Equal(expected, arbiter.HoldMs);
+        arbiter.Note(10_000);
+        if (expected > 0) Assert.True(arbiter.IsActive(10_000 + expected - 1));
+        Assert.False(arbiter.IsActive(10_000 + expected));
+    }
+
+    [Fact]
+    public void Arbiter_ZeroHold_NeverPausesSupporter_ButPanelStaysClickable()
+    {
+        var arbiter = new LocalInputArbiter { HoldMs = 0 };
+        arbiter.Note(10_000);
+        Assert.False(arbiter.IsActive(10_000));
+        // Süre 0 olsa da cihaz sahibi panele tıklayabilmeli.
+        Assert.True(arbiter.IsPanelInUse(10_000 + LocalInputArbiter.MinPanelHoldMs - 1));
+        Assert.False(arbiter.IsPanelInUse(10_000 + LocalInputArbiter.MinPanelHoldMs));
+    }
+
+    [Fact]
+    public void Arbiter_ReportsNextChange()
+    {
+        var arbiter = new LocalInputArbiter { HoldMs = 500 };
+        Assert.Equal(-1, arbiter.NextChangeIn(10_000));
+        arbiter.Note(10_000);
+        Assert.Equal(400, arbiter.NextChangeIn(10_100));
+        Assert.Equal(1500, arbiter.NextChangeIn(10_500));
+        Assert.Equal(-1, arbiter.NextChangeIn(12_000));
+    }
+
+    [Fact]
+    public void BlueArrow_Draws()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var source = NetWorkers.Views.BlueCursors.Arrow;
+                Assert.Equal(24, source.Width, 1);
+                Assert.Equal(24, source.Height, 1);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Guard_ReportsLocalInputOnlyWhenStateCanChange()
+    {
+        var arbiter = new LocalInputArbiter();
+        var guard = new HostInputGuard(arbiter);
+        var reports = new List<(bool PanelWasIdle, bool Click)>();
+        guard.LocalInput += (idle, click) => reports.Add((idle, click));
+        guard.SimulateKey(0x41, false, injected: true);
+        Assert.Empty(reports);
+        guard.SimulateKey(0x41, false, injected: false);
+        Assert.Equal([(true, false)], reports);
+        // Etkinken her olayda uyandırmaz.
+        guard.SimulateKey(0x41, true, injected: false);
+        Assert.Single(reports);
+    }
+
     [Fact]
     public void Guard_CountsOnlyPhysicalInput()
     {
@@ -177,6 +252,64 @@ public class SecureChannelTests
         var tb = SecureChannel.EstablishAsync(server, b, "B", false, null, CancellationToken.None);
         await Task.WhenAll(ta, tb);
         return (ta.Result, tb.Result);
+    }
+
+    /// <summary>Sohbet mesajı hatta şifreli gider: iki uç arasındaki baytlarda metin ve paket türü görünmez, alıcı metni çözer.</summary>
+    [Fact]
+    public async Task ChatMessage_IsNotReadableOnTheWire()
+    {
+        const string secret = "Gizli sohbet mesajı: parola 12345";
+        var target = new TcpListener(IPAddress.Loopback, 0);
+        target.Start();
+        var front = new TcpListener(IPAddress.Loopback, 0);
+        front.Start();
+
+        var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)front.LocalEndpoint).Port);
+        using var relayIn = await front.AcceptTcpClientAsync();
+        using var relayOut = new TcpClient();
+        await relayOut.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)target.LocalEndpoint).Port);
+        var server = await target.AcceptTcpClientAsync();
+        front.Stop();
+        target.Stop();
+
+        var wire = new System.IO.MemoryStream();
+        async Task Pump(TcpClient from, TcpClient to)
+        {
+            var buffer = new byte[4096];
+            try
+            {
+                int read;
+                while ((read = await from.GetStream().ReadAsync(buffer)) > 0)
+                {
+                    lock (wire) wire.Write(buffer, 0, read);
+                    await to.GetStream().WriteAsync(buffer.AsMemory(0, read));
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or ObjectDisposedException)
+            {
+            }
+        }
+        _ = Pump(relayIn, relayOut);
+        _ = Pump(relayOut, relayIn);
+
+        var ta = SecureChannel.EstablishAsync(client, Identity.CreateNew(), "A", true, null, CancellationToken.None);
+        var tb = SecureChannel.EstablishAsync(server, Identity.CreateNew(), "B", false, null, CancellationToken.None);
+        await Task.WhenAll(ta, tb);
+        using var a = ta.Result;
+        using var b = tb.Result;
+        lock (wire) wire.SetLength(0); // El sıkışma açık anahtarları taşır; yalnızca sonrası denetlenir.
+
+        a.Send(NetWorkers.Session.Frame.Encode(new NetWorkers.Session.ChatPacket { Text = secret }));
+        var received = b.Receive();
+        var packet = Assert.IsType<NetWorkers.Session.ChatPacket>(NetWorkers.Session.Frame.Decode(received!.Value));
+        Assert.Equal(secret, packet.Text);
+
+        byte[] bytes;
+        lock (wire) bytes = wire.ToArray();
+        Assert.True(bytes.Length > 0);
+        Assert.Equal(-1, bytes.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes("parola")));
+        Assert.Equal(-1, bytes.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes("chat")));
     }
 
     [Fact]

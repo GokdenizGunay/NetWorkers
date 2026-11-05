@@ -30,6 +30,7 @@ public partial class WelcomeView : UserControl
 
         _firstRun = string.IsNullOrWhiteSpace(App.Settings.DisplayName);
         UpdateTitle();
+        UpdateSignInAvailability();
 
         Anim.FadeIn(TitleText, fromY: 14, ms: 420);
         Anim.FadeIn(SubtitleText, fromY: 14, ms: 420, delayMs: 90);
@@ -66,6 +67,17 @@ public partial class WelcomeView : UserControl
             ConnectionKind.Wired => $"Kablolu bağlantı · {status.AdapterName} · {status.Address}",
             _ => "Bir yerel ağa bağlı değilsiniz",
         };
+        UpdateSignInAvailability();
+    }
+
+    /// <summary>Ağ yokken giriş yapılamaz; ağ gelince düğme yeniden açılır.</summary>
+    private void UpdateSignInAvailability()
+    {
+        var connected = App.Network.Current.IsConnected;
+        LoginButton.IsEnabled = connected;
+        LoginButton.ToolTip = connected ? null : "Giriş için bir ağa bağlanın";
+        // İlk girişte "Devam" doğrudan ağa katılır; ad değiştirmek için ağ gerekmez.
+        NameSaveButton.IsEnabled = connected || !_firstRun;
     }
 
     /// <summary>Paneller arasında yumuşak geçiş.</summary>
@@ -130,6 +142,8 @@ public partial class WelcomeView : UserControl
 
     private async void OnNameSaveClicked(object sender, RoutedEventArgs e)
     {
+        // Enter tuşu da buraya gelir.
+        if (!NameSaveButton.IsEnabled) return;
         var name = NameBox.Text.Trim();
         var error = NameRules.Validate(name);
         if (error != null)
@@ -153,7 +167,10 @@ public partial class WelcomeView : UserControl
 
     // ------------------------------------------------------------------ Ağa katılma
 
-    private async void OnSignInClicked(object sender, RoutedEventArgs e) => await BeginAsync();
+    private async void OnSignInClicked(object sender, RoutedEventArgs e)
+    {
+        if (App.Network.Current.IsConnected) await BeginAsync();
+    }
 
     /// <summary>Ağı denetler (aynı kimlik / aynı ad); sorun yoksa ana ekrana geçer.</summary>
     private async Task BeginAsync()

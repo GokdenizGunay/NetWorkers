@@ -30,6 +30,7 @@ public partial class ChatWindow : Window
     private readonly ObservableCollection<ChatLine> _lines = [];
     private bool _closing;
     private bool _placed;
+    private bool _clickThrough;
     private int _unread;
 
     /// <summary>Okunmamış mesaj sayısı değişti.</summary>
@@ -55,8 +56,19 @@ public partial class ChatWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         var style = GetWindowLongPtr(handle, GwlExStyle).ToInt64();
         SetWindowLongPtr(handle, GwlExStyle, new IntPtr(style | WsExToolWindow));
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("NW_FRAME_CAPTURABLE") != "1")
+#endif
         if (_hideFromCapture)
             SetWindowDisplayAffinity(handle, Environment.OSVersion.Version.Build >= 19041 ? WdaExcludeFromCapture : WdaMonitor);
+        ClickThrough.Apply(handle, _clickThrough);
+    }
+
+    /// <summary>Destekçi kontrol ederken pencere tıklamaları ve imleci altındakine bırakır.</summary>
+    public void SetClickThrough(bool on)
+    {
+        _clickThrough = on;
+        ClickThrough.Apply(new WindowInteropHelper(this).Handle, on);
     }
 
     private void ApplyTheme()

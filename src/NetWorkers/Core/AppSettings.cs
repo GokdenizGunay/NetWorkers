@@ -47,6 +47,8 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty] private bool _backgroundHintShown;
     [ObservableProperty] private bool _startWithWindows;
     [ObservableProperty] private VideoQuality _quality = VideoQuality.Balanced;
+    /// <summary>Cihaz sahibi bıraktıktan kaç saniye sonra kontrol destekçiye döner.</summary>
+    [ObservableProperty] private int _handoverSeconds = 2;
     [ObservableProperty] private double _windowWidth = 980;
     [ObservableProperty] private double _windowHeight = 660;
 
@@ -56,7 +58,12 @@ public partial class AppSettings : ObservableObject
         Converters = { new JsonStringEnumConverter() },
     };
 
+    public const int MaxHandoverSeconds = 30;
+
+    private readonly object _saveGate = new();
     private string? _path;
+    private Timer? _saveLater;
+    private volatile bool _savePending;
 
     public static AppSettings Load(string path)
     {
@@ -70,23 +77,47 @@ public partial class AppSettings : ObservableObject
             Log.Error("Ayarlar okunamadı; varsayılanlar kullanılıyor", ex);
         }
         settings ??= new AppSettings();
+        settings.HandoverSeconds = Math.Clamp(settings.HandoverSeconds, 0, MaxHandoverSeconds);
         settings._path = path;
-        settings.PropertyChanged += (_, _) => settings.Save();
+        settings.PropertyChanged += (_, e) => settings.OnChanged(e.PropertyName);
         return settings;
+    }
+
+    private void OnChanged(string? name)
+    {
+        // Pencere boyutlandırılırken her adımda diske yazılmaz.
+        if (name is nameof(WindowWidth) or nameof(WindowHeight))
+        {
+            _savePending = true;
+            _saveLater ??= new Timer(_ => Flush());
+            _saveLater.Change(500, Timeout.Infinite);
+            return;
+        }
+        Save();
+    }
+
+    /// <summary>Bekleyen değişiklikleri hemen yazar (uygulama kapanırken).</summary>
+    public void Flush()
+    {
+        if (_savePending) Save();
     }
 
     private void Save()
     {
         if (_path == null) return;
-        try
+        lock (_saveGate)
         {
-            var temp = _path + ".tmp";
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, Options));
-            File.Move(temp, _path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Error("Ayarlar kaydedilemedi", ex);
+            _savePending = false;
+            try
+            {
+                var temp = _path + ".tmp";
+                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, Options));
+                File.Move(temp, _path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Error("Ayarlar kaydedilemedi", ex);
+            }
         }
     }
 }

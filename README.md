@@ -10,7 +10,7 @@ Yerel ağ için AnyDesk tarzı uzaktan destek uygulaması. Sunucu gerekmez; ayn�
 - **Dosya aktarımı:** İki yönde; sürükle-bırak, klasörler alt klasörleriyle, destekçi için uzak dosya gezgini. Dosyalar `İndirilenler\NetWorkers` klasörüne kaydedilir.
 - **Pano:** Metin ve resim; yönü ayarlanabilir.
 - **Ses:** Bilgisayar sesi ve mikrofon; yönü ayarlanabilir. Mikrofon varsayılan olarak kapalıdır.
-- **Sohbet:** Sohbet düğmesiyle açılıp kapanan, yarı saydam, hep önde duran yüzer pencere. Yeni mesajda düğme yanıp söner ve mesaj sayısı görünür. Destekçi karşının sohbet penceresini görmez, kendisininkini kullanır.
+- **Sohbet:** Sohbet düğmesiyle açılıp kapanan, yarı saydam, hep önde duran yüzer pencere. Yeni mesajda düğme yanıp söner ve mesaj sayısı görünür. Destekçi karşının sohbet penceresini görmez, kendisininkini kullanır. Mesajlar diğer veriler gibi şifreli akıştan gider ve diske yazılmaz.
 - **Şifreleme:** Her oturum dört ayrı TCP akışı kullanır; hepsi ECDH + ECDSA el sıkışması ve AES-256-GCM ile şifrelidir. AES-GCM donanım hızlandırmalı olduğu için görüntü akışını yavaşlatmaz.
 
 ## Oturum sırasında (destek alan)
@@ -18,7 +18,7 @@ Yerel ağ için AnyDesk tarzı uzaktan destek uygulaması. Sunucu gerekmez; ayn�
 - **Ctrl+Alt+K:** Oturumu anında bitirir. Yalnızca bu bilgisayarın fiziksel klavyesinden çalışır; destekçi aynı tuşlara basarsa hiçbir şey olmaz.
 - **Mavi çerçeve:** Paylaşılan ekranın kenarında yumuşak geçişli çerçeve. Tıklamaları engellemez, destekçinin görüntüsüne girmez.
 - **Üst panel:** Kırmızı *Sonlandır*, mavi *Kontrolleri göster*. Ekran, klavye, fare, dosya, pano ve ses izinleri anında değişir. Karar destek alan tarafta uygulanır. Panel destekçinin görüntüsünde görünmez ve destekçi ona tıklayamaz; panelin altında kalan alana tıklarsa tıklama işlemez.
-- **Cihaz sahibi önceliği:** Bilgisayarın kendi klavyesi ve faresi hiçbir zaman engellenmez. Cihaz sahibi bunları kullanınca (sohbet yazmak dahil) destekçinin kontrolü durur, yalnızca ekranı izler; 2 saniye giriş olmazsa kontrol kendiliğinden geri döner.
+- **Cihaz sahibi önceliği:** Bilgisayarın kendi klavyesi ve faresi hiçbir zaman engellenmez. Cihaz sahibi bunları kullanınca (sohbet yazmak dahil) destekçinin kontrolü durur, yalnızca ekranı izler; ayarlanan süre (varsayılan 2 sn, Ayarlar'dan 0-30 sn) giriş olmazsa kontrol kendiliğinden geri döner. Bu sırada destekçinin konumu iki tarafta da %70 opak mavi bir imleçle görünür; imleç yalnızca gösterir, hiçbir şeye tıklamaz ve kontrol destekçiye dönünce kaybolur. Destekçi kontrol ederken destek alanın paneli ve sohbeti tıklamaları altındaki pencereye geçirir; cihaz sahibi dokununca yeniden tıklanabilir olur.
 
 ## Kimlik ve giriş
 

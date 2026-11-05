@@ -88,6 +88,12 @@
                         <DataTemplate>
                             <ui:CardAction Width="286" Height="76" Margin="0,0,10,10" Padding="12,8" IsChevronVisible="False"
                                            Click="OnPeerClicked" AutomationProperties.Name="{Binding Label}">
+                                <!-- Üst panelle aynı köşe yarıçapı -->
+                                <ui:CardAction.Style>
+                                    <Style TargetType="ui:CardAction" BasedOn="{StaticResource {x:Type ui:CardAction}}">
+                                        <Setter Property="Border.CornerRadius" Value="8" />
+                                    </Style>
+                                </ui:CardAction.Style>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />

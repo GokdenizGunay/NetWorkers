@@ -182,6 +182,8 @@ public sealed unsafe class ScreenStreamer : IDisposable
         long lastEncode = 0;
         var failures = 0;
         long firstFrameDeadline = 0;
+        // Thread.Sleep yaklaşık 15,6 ms adımlarla uyanır; 60 kare/sn için bu, kare atlamak demektir.
+        using var pacer = new PreciseWait();
 
         while (!_stop)
         {
@@ -246,7 +248,7 @@ public sealed unsafe class ScreenStreamer : IDisposable
                 }
 
                 var spent = (int)(_clock.ElapsedMilliseconds - started);
-                if (result == CaptureResult.NewFrame && spent < interval) Thread.Sleep(interval - spent);
+                if (result == CaptureResult.NewFrame && spent < interval) pacer.Wait(interval - spent);
             }
             catch (ThreadInterruptedException)
             {

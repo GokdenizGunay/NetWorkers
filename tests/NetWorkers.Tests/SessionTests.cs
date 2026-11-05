@@ -398,6 +398,96 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Handover_FollowsSetting()
+    {
+        var (host, viewer, _, _) = await ConnectAsync();
+        host.HandoverMs = 600;
+        var states = new List<(bool Active, long At)>();
+        viewer.OwnerActiveChanged += a =>
+        {
+            lock (states) states.Add((a, Environment.TickCount64));
+        };
+        var start = Environment.TickCount64;
+        host.SimulateLocalInput();
+        await WaitUntil(() =>
+        {
+            lock (states) return states.Count >= 2;
+        }, 4000, "Kontrol ayarlanan sürede dönmeli");
+        lock (states)
+        {
+            var held = states[1].At - start;
+            _output.WriteLine($"Kontrol {held} ms sonra geri döndü");
+            Assert.InRange(held, 500, 1100);
+        }
+
+        // Süre 0: destekçi hiç bekletilmez.
+        host.HandoverMs = 0;
+        lock (states) states.Clear();
+        host.SimulateLocalInput();
+        await Task.Delay(300);
+        lock (states) Assert.Empty(states);
+    }
+
+    [Fact]
+    public async Task BluePointer_ShownOnlyWhileOwnerActive()
+    {
+        var (host, viewer, _, _) = await ConnectAsync();
+        host.HandoverMs = 800;
+        var hints = new List<(int X, int Y, bool Visible)>();
+        host.SupporterPointer += (x, y, visible) =>
+        {
+            lock (hints) hints.Add((x, y, visible));
+        };
+
+        // Destekçi kontrol ederken konum bildirimi mavi imleç çıkarmaz.
+        viewer.SendPointerHint(10, 20, true);
+        await Task.Delay(200);
+        lock (hints) Assert.Empty(hints);
+
+        host.SimulateLocalInput();
+        await WaitUntil(() => host.PanelInUse, 1000);
+        await Task.Delay(100);
+        viewer.SendPointerHint(300, 400, true);
+        await WaitUntil(() =>
+        {
+            lock (hints) return hints.Count == 1;
+        }, 2000, "Mavi imleç görünmeli");
+        lock (hints) Assert.Equal((300, 400, true), hints[0]);
+
+        // Kontrol destekçiye dönünce kaybolur.
+        await WaitUntil(() =>
+        {
+            lock (hints) return hints.Count >= 2;
+        }, 2500, "Mavi imleç kaybolmalı");
+        lock (hints) Assert.False(hints[^1].Visible);
+    }
+
+    [Fact]
+    public async Task Browse_ShowsNoticeUntilSupporterCloses()
+    {
+        var (host, viewer, _, _) = await ConnectAsync();
+        var events = new List<string?>();
+        host.Files.BrowseChanged += text =>
+        {
+            lock (events) events.Add(text);
+        };
+        var listing = await viewer.Files.ListRemoteAsync("");
+        Assert.Null(listing.Error);
+        lock (events)
+        {
+            var text = Assert.Single(events);
+            Assert.Contains("Destekçi dosyalarınıza bakıyor", text);
+            Assert.Contains("Bu bilgisayar", text);
+        }
+        viewer.Files.EndBrowse();
+        await WaitUntil(() =>
+        {
+            lock (events) return events.Count == 2;
+        }, 3000, "Bildirim kalkmalı");
+        lock (events) Assert.Null(events[1]);
+    }
+
+    [Fact]
     public async Task LocalInput_PausesControl_ThenReturnsAfterTwoSeconds()
     {
         var (host, viewer, _, _) = await ConnectAsync();

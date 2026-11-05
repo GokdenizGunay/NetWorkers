@@ -105,6 +105,9 @@ public sealed class FileTransferService : IDisposable
     /// <summary>Kullanıcıya gösterilecek kısa etkinlik metni (destekçi klasörlere göz atıyor vb.).</summary>
     public event Action<string>? Activity;
 
+    /// <summary>Destekçi dosyalara bakıyor: gösterilecek metin; bıraktığında null (ağ iş parçacığında).</summary>
+    public event Action<string?>? BrowseChanged;
+
     public FileTransferService(bool isHost, Func<SessionPermissions> permissions, Action<ReadOnlyMemory<byte>> send, string saveFolder)
     {
         _isHost = isHost;
@@ -315,6 +318,9 @@ public sealed class FileTransferService : IDisposable
             case PullRequest pull:
                 OnPull(pull);
                 return true;
+            case ListDirEnd:
+                if (_isHost) BrowseChanged?.Invoke(null);
+                return true;
         }
         return false;
     }
@@ -461,6 +467,9 @@ public sealed class FileTransferService : IDisposable
     /// <summary>Seçilen uzak yolların bu cihaza gönderilmesini ister.</summary>
     public void RequestPull(IEnumerable<string> paths) => EnqueuePacket(new PullRequest { Paths = [.. paths] });
 
+    /// <summary>Destekçi uzak dosya listesini kapattı; destek alandaki bildirim kalkar.</summary>
+    public void EndBrowse() => EnqueuePacket(new ListDirEnd());
+
     private void OnListResponse(ListDirResponse response)
     {
         lock (_listings)
@@ -486,7 +495,7 @@ public sealed class FileTransferService : IDisposable
             EnqueuePacket(response);
             return;
         }
-        Activity?.Invoke("Destekçi klasöre göz atıyor: " + (request.Path.Length == 0 ? "Bu bilgisayar" : request.Path));
+        BrowseChanged?.Invoke("Destekçi dosyalarınıza bakıyor: " + (request.Path.Length == 0 ? "Bu bilgisayar" : request.Path));
         ThreadPool.QueueUserWorkItem(_ => EnqueuePacket(BuildListing(request, response)));
     }
 

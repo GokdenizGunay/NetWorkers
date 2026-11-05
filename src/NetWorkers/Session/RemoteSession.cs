@@ -86,8 +86,9 @@ public abstract class RemoteSession : IDisposable
         {
             ReadLoop(Lanes.Control, OnControlFrame, isControl: true);
             _controlReadDone.Set();
-        });
-        Spawn("ControlSend", ControlSendLoop);
+        }, ThreadPriority.AboveNormal);
+        // Fare ve klavye olayları başka iş yüzünden beklemesin; bu iş parçacıkları çoğu zaman uykudadır.
+        Spawn("ControlSend", ControlSendLoop, ThreadPriority.AboveNormal);
         Spawn("AudioRead", () => ReadLoop(Lanes.Audio, f => Audio.OnFrame(f)));
         Spawn("BulkRead", () => ReadLoop(Lanes.Bulk, OnBulkFrame));
         Spawn("Heartbeat", HeartbeatLoop);

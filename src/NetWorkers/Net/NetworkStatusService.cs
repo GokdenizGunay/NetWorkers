@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
@@ -31,7 +32,23 @@ public sealed class NetworkStatusService : IDisposable
     {
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+#if DEBUG
+        // Ağ kablosuna dokunmadan bağlantı kaybını denemek için: bu dosya varken ağ yok sayılır.
+        if (FakeOfflineFile != null)
+            _debugPoll = new Timer(_ =>
+            {
+                var status = Detect();
+                if (status == Current) return;
+                Current = status;
+                Changed?.Invoke(status);
+            }, null, 500, 500);
+#endif
     }
+
+#if DEBUG
+    private static readonly string? FakeOfflineFile = Environment.GetEnvironmentVariable("NW_FAKE_OFFLINE");
+    private readonly Timer? _debugPoll;
+#endif
 
     private void OnNetworkChanged(object? sender, EventArgs e)
     {
@@ -50,9 +67,12 @@ public sealed class NetworkStatusService : IDisposable
 
     public static NetworkStatus Detect()
     {
+#if DEBUG
+        if (FakeOfflineFile != null && File.Exists(FakeOfflineFile)) return new NetworkStatus(ConnectionKind.None, null, null);
+#endif
         try
         {
-            var candidates = new List<(NetworkInterface Nic, string Address, bool HasGateway)>();
+            var candidates = new List<(NetworkInterface Nic, string Address, bool HasGateway, bool LinkLocal)>();
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != OperationalStatus.Up) continue;
@@ -62,17 +82,17 @@ public sealed class NetworkStatusService : IDisposable
                 if (VirtualHints.Any(desc.Contains)) continue;
 
                 var props = nic.GetIPProperties();
-                var ipv4 = props.UnicastAddresses.FirstOrDefault(a =>
-                    a.Address.AddressFamily == AddressFamily.InterNetwork &&
-                    !a.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal));
+                // DHCP olmayan hatta (iki bilgisayar doğrudan kabloyla) Windows 169.254.x.x verir; bu da bağlı bir yerel ağdır.
+                var addresses = props.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork).ToList();
+                var ipv4 = addresses.FirstOrDefault(a => !IsLinkLocal(a.Address)) ?? addresses.FirstOrDefault();
                 if (ipv4 == null) continue;
 
                 var hasGateway = props.GatewayAddresses.Any(g =>
                     g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any));
-                candidates.Add((nic, ipv4.Address.ToString(), hasGateway));
+                candidates.Add((nic, ipv4.Address.ToString(), hasGateway, IsLinkLocal(ipv4.Address)));
             }
 
-            var best = candidates.OrderByDescending(c => c.HasGateway).FirstOrDefault();
+            var best = candidates.OrderBy(c => c.LinkLocal).ThenByDescending(c => c.HasGateway).FirstOrDefault();
             if (best.Nic == null) return new NetworkStatus(ConnectionKind.None, null, null);
 
             var kind = best.Nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211
@@ -84,6 +104,12 @@ public sealed class NetworkStatusService : IDisposable
         {
             return new NetworkStatus(ConnectionKind.None, null, null);
         }
+    }
+
+    private static bool IsLinkLocal(System.Net.IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        return bytes[0] == 169 && bytes[1] == 254;
     }
 
     public void Dispose()

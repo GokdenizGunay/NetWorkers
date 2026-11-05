@@ -156,6 +156,18 @@ public sealed class ViewerSession : RemoteSession
         EnqueueMove(frame);
     }
 
+    /// <summary>Kontrol duraklatılmışken konum: destek alanda yalnızca mavi imleç olarak görünür. Ağ yetişemezse ara konumlar atlanır.</summary>
+    public void SendPointerHint(int x, int y, bool visible)
+    {
+        if (Closing || !CurrentPermissions.Mouse) return;
+        var frame = new byte[6];
+        frame[0] = Frame.PointerHint;
+        Frame.WriteU16(frame.AsSpan(1), x);
+        Frame.WriteU16(frame.AsSpan(3), y);
+        frame[5] = visible ? (byte)1 : (byte)0;
+        EnqueueMove(frame);
+    }
+
     public void SendMouseButton(int button, bool down, int x, int y)
     {
         if (Closing || !CurrentPermissions.Mouse) return;

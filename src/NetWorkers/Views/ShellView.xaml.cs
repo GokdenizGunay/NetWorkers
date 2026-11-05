@@ -176,20 +176,22 @@ public partial class ShellView : UserControl
     private async void OnSettingsClicked(object sender, RoutedEventArgs e)
     {
         var settings = App.Settings;
-        var panel = new StackPanel();
 
-        panel.Children.Add(Caption("Tema"));
-        var theme = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
+        var theme = new ComboBox { Width = 130 };
         theme.Items.Add("Sistem");
         theme.Items.Add("Açık");
         theme.Items.Add("Koyu");
         theme.SelectedIndex = (int)settings.Theme;
         theme.SelectionChanged += (_, _) => settings.Theme = (AppThemeMode)theme.SelectedIndex;
-        panel.Children.Add(theme);
+        System.Windows.Automation.AutomationProperties.SetName(theme, "Tema");
 
-        panel.Children.Add(Toggle("Animasyonlar", settings.AnimationsEnabled, v => settings.AnimationsEnabled = v));
-        panel.Children.Add(Toggle("Pencere kapatılınca arka planda çalış", settings.RunInBackground, v => settings.RunInBackground = v));
-        panel.Children.Add(Toggle("Windows ile başlat", settings.StartWithWindows, v => settings.StartWithWindows = v));
+        var panel = new StackPanel();
+        panel.Children.Add(Group("Genel",
+            Row("Tema", null, theme),
+            Row("Animasyonlar", null, Toggle("Animasyonlar", settings.AnimationsEnabled, v => settings.AnimationsEnabled = v)),
+            Row("Arka planda çalış", "Pencere kapatılınca uygulama açık kalır", Toggle("Arka planda çalış", settings.RunInBackground, v => settings.RunInBackground = v)),
+            Row("Windows ile başlat", null, Toggle("Windows ile başlat", settings.StartWithWindows, v => settings.StartWithWindows = v))));
+        panel.Children.Add(Group("Destek oturumu", MakeHandoverRow()));
 
         panel.Children.Add(MakeUpdateSection());
 
@@ -217,7 +219,42 @@ public partial class ShellView : UserControl
         };
         panel.Children.Add(signOut);
 
-        await Dialogs.ShowAsync("Ayarlar", panel, null, "Kapat");
+        await Dialogs.ShowAsync("Ayarlar", panel, null, "Kapat", width: 480);
+    }
+
+    /// <summary>Cihaz sahibi bıraktıktan kaç saniye sonra kontrolün destekçiye döneceği. 1 sn adımlarla, 0 ile üst sınır arası.</summary>
+    private static UIElement MakeHandoverRow()
+    {
+        var settings = App.Settings;
+        var value = new TextBlock { FontSize = 13, Width = 38, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        value.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        void Show(int seconds) => value.Text = $"{seconds} sn";
+        Show(settings.HandoverSeconds);
+
+        var slider = new Slider
+        {
+            Width = 130,
+            Minimum = 0,
+            Maximum = AppSettings.MaxHandoverSeconds,
+            SmallChange = 1,
+            LargeChange = 5,
+            TickFrequency = 1,
+            IsSnapToTickEnabled = true,
+            Value = settings.HandoverSeconds,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, "Destekçiye devretme süresi (saniye)");
+        slider.ValueChanged += (_, args) =>
+        {
+            var seconds = (int)Math.Round(args.NewValue);
+            Show(seconds);
+            settings.HandoverSeconds = seconds;
+        };
+
+        var control = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        control.Children.Add(slider);
+        control.Children.Add(value);
+        return Row("Şu süre sonra destekçiye devret", "Siz bıraktıktan sonra (0: beklemez)", control);
     }
 
     /// <summary>Sürüm bilgisi ve elle güncelleme denetimi.</summary>
@@ -261,17 +298,61 @@ public partial class ShellView : UserControl
         return block;
     }
 
-    private static UIElement Toggle(string text, bool value, Action<bool> changed)
+    /// <summary>Başlıklı kart: satırlar ince çizgiyle ayrılır.</summary>
+    private static UIElement Group(string title, params UIElement[] rows)
     {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        var label = new TextBlock { Text = text, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
-        label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        var toggle = new ToggleSwitch { IsChecked = value, HorizontalAlignment = HorizontalAlignment.Right };
+        var section = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var header = new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) };
+        header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        section.Children.Add(header);
+
+        var list = new StackPanel();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (i > 0)
+            {
+                var line = new Border { Height = 1 };
+                line.SetResourceReference(Border.BackgroundProperty, "CardStrokeColorDefaultBrush");
+                list.Children.Add(line);
+            }
+            list.Children.Add(rows[i]);
+        }
+        var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = list };
+        card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        section.Children.Add(card);
+        return section;
+    }
+
+    /// <summary>Solda başlık ve açıklama, sağda denetim.</summary>
+    private static UIElement Row(string title, string? hint, UIElement control)
+    {
+        var grid = new Grid { Margin = new Thickness(14, 0, 12, 0), MinHeight = 40 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 12, 4) };
+        var head = new TextBlock { Text = title, FontSize = 13.5, TextWrapping = TextWrapping.Wrap };
+        head.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        text.Children.Add(head);
+        var hintBlock = new TextBlock { Text = hint ?? "", FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0), Visibility = hint == null ? Visibility.Collapsed : Visibility.Visible };
+        hintBlock.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        text.Children.Add(hintBlock);
+        grid.Children.Add(text);
+
+        if (control is FrameworkElement element) element.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(control, 1);
+        grid.Children.Add(control);
+        return grid;
+    }
+
+    private static ToggleSwitch Toggle(string name, bool value, Action<bool> changed)
+    {
+        var toggle = new ToggleSwitch { IsChecked = value };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, name);
         toggle.Checked += (_, _) => changed(true);
         toggle.Unchecked += (_, _) => changed(false);
-        grid.Children.Add(label);
-        grid.Children.Add(toggle);
-        return grid;
+        return toggle;
     }
 
     public static void OpenFolder(string path)

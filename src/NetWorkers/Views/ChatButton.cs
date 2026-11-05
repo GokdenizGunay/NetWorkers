@@ -25,12 +25,17 @@ public sealed class ChatButton : Grid
         _halo = new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromRgb(0xF2, 0xA1, 0x00)), Opacity = 0, IsHitTestVisible = false };
         Children.Add(_halo);
 
+        // Kodda oluşturulan SymbolIcon düğmenin rengini ilk çizimde almıyor, siyah başlıyordu. Simge doğrudan aynı yazı tipiyle çizilir.
+        var icon = new TextBlock { Text = ((char)SymbolRegular.Chat24).ToString(), FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        icon.SetResourceReference(TextBlock.FontFamilyProperty, "FluentSystemIcons");
+        icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+
         var button = new Wpf.Ui.Controls.Button
         {
             Appearance = ControlAppearance.Transparent,
             Padding = new Thickness(8, 5, 8, 5),
             Cursor = System.Windows.Input.Cursors.Arrow,
-            Content = new SymbolIcon(SymbolRegular.Chat24) { FontSize = 18 },
+            Content = icon,
             ToolTip = "Sohbet",
         };
         System.Windows.Automation.AutomationProperties.SetName(button, "Sohbet");

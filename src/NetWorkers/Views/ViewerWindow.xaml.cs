@@ -55,11 +55,14 @@ public partial class ViewerWindow : FluentWindow
     private long _lastLocalMove;
     private int _monitorWidth = 1920;
     private int _monitorHeight = 1080;
+    private readonly TranslateTransform _cursorOffset = new();
+    private readonly TranslateTransform _blueOffset = new();
+    private long _pendingCursor;
+    private int _cursorQueued;
 
     // Tam ekran
     private bool _fullscreen;
-    private WindowState _restoreState;
-    private Rect _restoreBounds;
+    private WindowPlacement _restorePlacement;
 
     public ViewerWindow(ViewerSession session)
     {
@@ -74,7 +77,12 @@ public partial class ViewerWindow : FluentWindow
         session.PermissionsChanged += p => Dispatcher.BeginInvoke(() => OnPermissions(p));
         session.MonitorsChanged += m => Dispatcher.BeginInvoke(() => OnMonitors(m));
         session.CaptureStateChanged += (message, encoder) => Dispatcher.BeginInvoke(() => OnCaptureState(message, encoder));
-        session.CursorMoved += (x, y, visible) => Dispatcher.BeginInvoke(DispatcherPriority.Input, () => OnRemoteCursor(x, y, visible));
+        RemoteCursor.RenderTransform = _cursorOffset;
+        session.CursorMoved += OnCursorMoved;
+        BlueHost.RenderTransform = _blueOffset;
+        BluePointer.Width = BluePointer.Height = BlueCursors.Size;
+        BluePointer.Opacity = BlueCursors.Opacity;
+        BluePointer.Source = BlueCursors.Arrow;
         session.CursorChanged += image => Dispatcher.BeginInvoke(() => OnCursorShape(image));
         session.Audio.Problem += text => Dispatcher.BeginInvoke(() => ShowToast(text));
         session.Files.TransferAdded += info => Dispatcher.BeginInvoke(() =>
@@ -242,6 +250,7 @@ public partial class ViewerWindow : FluentWindow
         UpdateCursorMode();
         ApplyMic();
         if (!p.Keyboard) ReleasePressedKeys();
+        if (!p.Mouse) BlueHost.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateAccessText()
@@ -264,6 +273,17 @@ public partial class ViewerWindow : FluentWindow
         UpdateAccessText();
         UpdateCursorMode();
         if (active) PlaceCursor(_remoteX, _remoteY, _remoteVisible);
+        if (active && _pointerInside && _permissions.Mouse)
+        {
+            // Destekçi fareyi oynatmasa da mavi imleç olduğu yerde görünmeli.
+            var at = Mouse.GetPosition(Surface);
+            _session.SendPointerHint(Math.Clamp((int)at.X, 0, _monitorWidth - 1), Math.Clamp((int)at.Y, 0, _monitorHeight - 1), true);
+            PlaceBlue();
+        }
+        else if (!active)
+        {
+            BlueHost.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void NotifyChange(bool before, bool after, string name)
@@ -283,8 +303,8 @@ public partial class ViewerWindow : FluentWindow
 
     private void UpdateCursorMode()
     {
-        // Fare izni varken kendi imleci gizlenir; yerine uzak imlecin şekli çizilir.
-        Surface.Cursor = _permissions.Mouse && !_ownerActive && RemoteCursor.Source != null ? Cursors.None : Cursors.Arrow;
+        // Fare izni varken kendi imleci gizlenir; yerine uzak imlecin şekli, cihaz sahibi kullanırken de mavi imleç çizilir.
+        Surface.Cursor = _permissions.Mouse && (_ownerActive || RemoteCursor.Source != null) ? Cursors.None : Cursors.Arrow;
     }
 
     private (int X, int Y) ToRemote(MouseEventArgs e)
@@ -297,8 +317,13 @@ public partial class ViewerWindow : FluentWindow
     {
         var (x, y) = ToRemote(e);
         _pointerInside = true;
-        if (_fullscreen) RevealToolbarIfAtTop(e);
-        if (!_permissions.Mouse || _ownerActive) return;
+        if (!_permissions.Mouse) return;
+        if (_ownerActive)
+        {
+            _session.SendPointerHint(x, y, true);
+            PlaceBlue();
+            return;
+        }
         _session.SendMouseMove(x, y);
         _lastLocalMove = Environment.TickCount64;
         PlaceCursor(x, y, true);
@@ -307,6 +332,21 @@ public partial class ViewerWindow : FluentWindow
     private void OnSurfaceMouseLeave(object sender, MouseEventArgs e)
     {
         _pointerInside = false;
+        if (BlueHost.Visibility == Visibility.Visible)
+        {
+            BlueHost.Visibility = Visibility.Collapsed;
+            _session.SendPointerHint(0, 0, false);
+        }
+    }
+
+    /// <summary>Mavi imleci farenin olduğu yere koyar. Görüntüyle ölçeklenmez; pencere küçülse de aynı boyda kalır.</summary>
+    private void PlaceBlue()
+    {
+        var at = Mouse.GetPosition(Viewport);
+        var hot = BlueCursors.HotspotFor(BlueCursors.Size);
+        _blueOffset.X = at.X - hot.X;
+        _blueOffset.Y = at.Y - hot.Y;
+        BlueHost.Visibility = Visibility.Visible;
     }
 
     private static int ButtonIndex(MouseButton button) => button switch
@@ -357,6 +397,22 @@ public partial class ViewerWindow : FluentWindow
         return IntPtr.Zero;
     }
 
+    /// <summary>Ağ iş parçacığında. Arayüz yetişemezse konumlar birikmez: yalnızca en günceli çizilir.</summary>
+    private void OnCursorMoved(int x, int y, bool visible)
+    {
+        Volatile.Write(ref _pendingCursor, ((long)x << 32) | (uint)((y << 1) | (visible ? 1 : 0)));
+        if (Interlocked.Exchange(ref _cursorQueued, 1) == 0)
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, ApplyPendingCursor);
+    }
+
+    private void ApplyPendingCursor()
+    {
+        Interlocked.Exchange(ref _cursorQueued, 0);
+        var packed = Volatile.Read(ref _pendingCursor);
+        var low = (int)packed;
+        OnRemoteCursor((int)(packed >> 32), low >> 1, (low & 1) != 0);
+    }
+
     private void OnRemoteCursor(int x, int y, bool visible)
     {
         _remoteX = x;
@@ -370,8 +426,9 @@ public partial class ViewerWindow : FluentWindow
     private void PlaceCursor(int x, int y, bool visible)
     {
         if (RemoteCursor.Source == null) return;
-        Canvas.SetLeft(RemoteCursor, x - _cursorHotX);
-        Canvas.SetTop(RemoteCursor, y - _cursorHotY);
+        // Dönüşüm yerleşim hesabı gerektirmez; yüksek fare hızında arayüzü yormaz.
+        _cursorOffset.X = x - _cursorHotX;
+        _cursorOffset.Y = y - _cursorHotY;
         RemoteCursor.Visibility = visible && _permissions.Screen ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -470,8 +527,16 @@ public partial class ViewerWindow : FluentWindow
         var view = new RemoteFilesView(_session.Files);
         Action? refresh = null;
         view.SelectionChanged += () => refresh?.Invoke();
-        var download = await Dialogs.ShowAsync("Uzak cihazdan dosya al", view, "İndir", "Kapat",
-            canSubmit: () => view.HasSelection, bindRefresh: r => refresh = r, width: 640);
+        bool download;
+        try
+        {
+            download = await Dialogs.ShowAsync("Uzak cihazdan dosya al", view, "İndir", "Kapat",
+                canSubmit: () => view.HasSelection, bindRefresh: r => refresh = r, width: 640);
+        }
+        finally
+        {
+            _session.Files.EndBrowse();
+        }
         if (download) _session.Files.RequestPull(view.SelectedPaths.ToList());
     }
 
@@ -491,35 +556,30 @@ public partial class ViewerWindow : FluentWindow
         if (on == _fullscreen) return;
         _fullscreen = on;
         FullscreenIcon.Symbol = on ? SymbolRegular.FullScreenMinimize24 : SymbolRegular.FullScreenMaximize24;
+        FullscreenLabel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        var label = on ? "Tam ekrandan çık" : "Tam ekran";
+        FullscreenButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, label);
+        // Üst panel iki durumda da aynı yerdedir; tam ekranda yalnızca başlık çubuğu kalkar, görüntü panelin altından başlar.
+        TitleBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         if (on)
         {
-            _restoreState = WindowState;
-            _restoreBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
+            // Konum Windows'tan alınır ve geri verilir: ekranı kaplamış pencerenin WPF'teki boyutlarıyla karışmaz, tam ekran kipi öncesindeki büyütülmüş hâl korunur.
+            _restorePlacement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
+            GetWindowPlacement(_handle, ref _restorePlacement);
             WindowState = WindowState.Normal;
-            TitleBar.Visibility = Visibility.Collapsed;
-            Grid.SetRow(Viewport, 0);
-            Grid.SetRowSpan(Viewport, 3);
-            Grid.SetRow(Toolbar, 0);
-            Toolbar.Visibility = Visibility.Collapsed;
-            Topmost = true;
+            WindowCornerPreference = WindowCornerPreference.DoNotRound;
             ResizeMode = ResizeMode.NoResize;
+            Topmost = true;
             CoverCurrentMonitor();
-            ShowToast("Araç çubuğu için fareyi ekranın üstüne götürün.");
         }
         else
         {
             Topmost = false;
             ResizeMode = ResizeMode.CanResize;
-            TitleBar.Visibility = Visibility.Visible;
-            Grid.SetRow(Viewport, 2);
-            Grid.SetRowSpan(Viewport, 1);
-            Grid.SetRow(Toolbar, 1);
-            Toolbar.Visibility = Visibility.Visible;
-            Left = _restoreBounds.Left;
-            Top = _restoreBounds.Top;
-            Width = _restoreBounds.Width;
-            Height = _restoreBounds.Height;
-            WindowState = _restoreState;
+            WindowCornerPreference = WindowCornerPreference.Round;
+            _restorePlacement.Length = Marshal.SizeOf<WindowPlacement>();
+            SetWindowPlacement(_handle, ref _restorePlacement);
         }
     }
 
@@ -529,17 +589,6 @@ public partial class ViewerWindow : FluentWindow
         var info = new MonitorInfoNative { Size = Marshal.SizeOf<MonitorInfoNative>() };
         if (!GetMonitorInfo(monitor, ref info)) return;
         SetWindowPos(_handle, new IntPtr(-1), info.Left, info.Top, info.Right - info.Left, info.Bottom - info.Top, 0x0040 /* SWP_SHOWWINDOW */);
-    }
-
-    private void RevealToolbarIfAtTop(MouseEventArgs e)
-    {
-        if (e.GetPosition(Viewport).Y <= 2 && Toolbar.Visibility != Visibility.Visible)
-            Anim.FadeIn(Toolbar, fromY: -12, ms: 160);
-    }
-
-    private void OnToolbarMouseLeave(object sender, MouseEventArgs e)
-    {
-        if (_fullscreen && !MonitorBox.IsDropDownOpen && !QualityBox.IsDropDownOpen) Anim.FadeOut(Toolbar, toY: -12, ms: 160);
     }
 
     // ------------------------------------------------------------------ Kapanış
@@ -562,6 +611,14 @@ public partial class ViewerWindow : FluentWindow
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPlacement
+    {
+        public int Length, Flags, ShowCmd;
+        public int MinX, MinY, MaxX, MaxY;
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfoNative
     {
         public int Size;
@@ -570,6 +627,8 @@ public partial class ViewerWindow : FluentWindow
         public uint Flags;
     }
 
+    [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr hwnd, ref WindowPlacement placement);
+    [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr hwnd, ref WindowPlacement placement);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfoNative info);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);

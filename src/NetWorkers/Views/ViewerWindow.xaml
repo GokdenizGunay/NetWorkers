@@ -44,6 +44,11 @@
                 </Canvas>
             </Viewbox>
 
+            <!-- Cihaz sahibi kullanırken destekçinin kendi konumu: mavi imleç -->
+            <Canvas x:Name="BlueHost" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed">
+                <Image x:Name="BluePointer" Stretch="Fill" />
+            </Canvas>
+
             <!-- Bekleme / duraklatma -->
             <Border x:Name="StatePanel" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,18" CornerRadius="8" Background="#CC202020" MaxWidth="460">
                 <StackPanel>
@@ -82,8 +87,7 @@
         <!-- Araç çubuğu -->
         <Border x:Name="Toolbar" Grid.Row="1" VerticalAlignment="Top" Padding="8,4" BorderThickness="0,0,0,1" Panel.ZIndex="5"
                 Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                MouseLeave="OnToolbarMouseLeave">
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <DockPanel LastChildFill="False">
                 <ComboBox x:Name="MonitorBox" DockPanel.Dock="Left" Width="176" Margin="0,0,6,0" FontSize="13" DisplayMemberPath="Name"
                           SelectionChanged="OnMonitorSelected" AutomationProperties.Name="Ekran" ToolTip="Uzak ekran" />
@@ -123,8 +127,11 @@
 
                 <ui:Button DockPanel.Dock="Right" Content="Sonlandır" Foreground="White" Margin="6,0,0,0" Padding="12,5" FontSize="13"
                            Background="#C42B1C" MouseOverBackground="#D13A2A" PressedBackground="#A32316" BorderThickness="0" Click="OnEndClicked" />
-                <ui:Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnFullscreenClicked" ToolTip="Tam ekran" AutomationProperties.Name="Tam ekran">
-                    <ui:SymbolIcon x:Name="FullscreenIcon" Symbol="FullScreenMaximize24" FontSize="18" />
+                <ui:Button x:Name="FullscreenButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnFullscreenClicked" ToolTip="Tam ekran" AutomationProperties.Name="Tam ekran">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon x:Name="FullscreenIcon" Symbol="FullScreenMaximize24" FontSize="18" />
+                        <TextBlock x:Name="FullscreenLabel" Text="Tam ekrandan çık" Margin="6,0,0,0" Visibility="Collapsed" />
+                    </StackPanel>
                 </ui:Button>
                 <TextBlock x:Name="AccessText" DockPanel.Dock="Right" FontSize="12" Margin="8,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

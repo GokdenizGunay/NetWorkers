@@ -174,6 +174,9 @@ public partial class App : Application
             case nameof(AppSettings.StartWithWindows):
                 StartupService.Apply(Settings.StartWithWindows);
                 break;
+            case nameof(AppSettings.HandoverSeconds):
+                if (Sessions?.Active is HostSession active) active.HandoverMs = Settings.HandoverSeconds * 1000;
+                break;
         }
     }
 
@@ -294,6 +297,7 @@ public partial class App : Application
             case HostSession host:
                 // Pencereler ilk paketlerden önce hazır olsun; akış Start ile başlar.
                 _window?.MinimizeForSession();
+                host.HandoverMs = Settings.HandoverSeconds * 1000;
                 _hostBar = new HostBarWindow(host);
                 _hostBar.Show();
                 break;
@@ -375,6 +379,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Settings?.Flush();
         _tray?.Dispose();
         try
         {

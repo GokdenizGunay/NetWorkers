@@ -39,6 +39,7 @@ public enum Lane
 [JsonDerivedType(typeof(FileCancel), "fcancel")]
 [JsonDerivedType(typeof(ListDirRequest), "lsreq")]
 [JsonDerivedType(typeof(ListDirResponse), "lsresp")]
+[JsonDerivedType(typeof(ListDirEnd), "lsend")]
 [JsonDerivedType(typeof(PullRequest), "pull")]
 [JsonDerivedType(typeof(ChatPacket), "chat")]
 [JsonDerivedType(typeof(OwnerActivityPacket), "owner")]
@@ -150,6 +151,11 @@ public sealed class ListDirResponse : Packet
     public string? Error { get; set; }
 }
 
+/// <summary>Destekçi uzak dosya listesini kapattı.</summary>
+public sealed class ListDirEnd : Packet
+{
+}
+
 /// <summary>Destekçinin, seçtiği uzak dosya ve klasörleri kendisine göndermesini isteği.</summary>
 public sealed class PullRequest : Packet
 {
@@ -179,6 +185,8 @@ public static class Frame
     public const byte CursorPos = 6;
     public const byte CursorShape = 7;
     public const byte Heartbeat = 8;
+    /// <summary>Destekçi duraklatılmışken farenin konumu: uygulanmaz, yalnızca mavi imleç olarak çizilir.</summary>
+    public const byte PointerHint = 9;
     // Toplu veri akışı
     public const byte FileChunk = 0x21;
     public const byte Clipboard = 0x22;

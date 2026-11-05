@@ -9,7 +9,7 @@ namespace NetWorkers.Input;
 /// çalışsaydı arayüzdeki her takılma sistemin tamamında klavye ve fareyi geciktirirdi. Windows, zaman aşımına uğrayan kancayı
 /// sessizce kaldırabildiği için kanca periyodik olarak yenilenir.
 /// </summary>
-public abstract class HookThread : IDisposable
+public abstract unsafe class HookThread : IDisposable
 {
     protected const int WmKeyDown = 0x0100;
     protected const int WmKeyUp = 0x0101;
@@ -117,7 +117,8 @@ public abstract class HookThread : IDisposable
     {
         if (code >= 0)
         {
-            var data = Marshal.PtrToStructure<KbdLlHook>(lParam);
+            // Kanca sistemdeki her olayda çalışır: yapı kopyalanmadan, bellek ayrılmadan okunur.
+            ref readonly var data = ref *(KbdLlHook*)lParam;
             try
             {
                 if (OnKeyboard((int)wParam, data.VkCode, data.ScanCode, data.Flags)) return 1;
@@ -134,7 +135,7 @@ public abstract class HookThread : IDisposable
     {
         if (code >= 0)
         {
-            var data = Marshal.PtrToStructure<MsLlHook>(lParam);
+            ref readonly var data = ref *(MsLlHook*)lParam;
             try
             {
                 if (OnMouse((int)wParam, data.X, data.Y, data.Flags)) return 1;
@@ -210,17 +211,41 @@ public abstract class HookThread : IDisposable
 /// <summary>
 /// Cihaz sahibinin önceliği: fiziksel klavye ya da fare kullanıldığında destekçinin kontrolü durur, ekran izlenmeye devam eder.
 /// <see cref="HoldMs"/> boyunca fiziksel giriş olmazsa kontrol kendiliğinden geri döner. Sohbet yazmak da fiziksel giriştir.
+/// Süre 0 ise destekçi hiç bekletilmez. Panelin tıklanabilir kalması ayrı izlenir: süre 0 olsa da cihaz sahibi paneli kullanabilmelidir.
 /// </summary>
 public sealed class LocalInputArbiter
 {
-    public const int HoldMs = 2000;
+    public const int DefaultHoldMs = 2000;
+    public const int MaxHoldMs = 30_000;
+    public const int MinPanelHoldMs = 2000;
+
     private long _lastInput = long.MinValue / 2;
+    private volatile int _holdMs = DefaultHoldMs;
+
+    public int HoldMs
+    {
+        get => _holdMs;
+        set => _holdMs = Math.Clamp(value, 0, MaxHoldMs);
+    }
+
+    private int PanelHoldMs => Math.Max(_holdMs, MinPanelHoldMs);
 
     public void Note(long now) => Volatile.Write(ref _lastInput, now);
 
-    public bool IsActive(long now) => now - Volatile.Read(ref _lastInput) < HoldMs;
+    public bool IsActive(long now) => now - Volatile.Read(ref _lastInput) < _holdMs;
 
     public bool IsActiveNow => IsActive(Environment.TickCount64);
+
+    /// <summary>Cihaz sahibi az önce giriş yaptı: gizli pencereler tıklamaları almalı.</summary>
+    public bool IsPanelInUse(long now) => now - Volatile.Read(ref _lastInput) < PanelHoldMs;
+
+    /// <summary>Bir sonraki durum değişimine kalan süre; değişim beklenmiyorsa -1.</summary>
+    public int NextChangeIn(long now)
+    {
+        var age = now - Volatile.Read(ref _lastInput);
+        if (age < _holdMs) return (int)(_holdMs - age);
+        return age < PanelHoldMs ? (int)(PanelHoldMs - age) : -1;
+    }
 }
 
 /// <summary>
@@ -231,6 +256,7 @@ public sealed class LocalInputArbiter
 ///  - Destekçinin enjekte ettiği tıklama ve tuşlar NetWorkers pencerelerine ulaşamaz: destekçi izin panelini kendisi
 ///    değiştiremez, "Sonlandır"a basamaz ve yeni bir istek onaylayamaz.
 /// Fiziksel giriş hiçbir zaman engellenmez.
+/// Destekçi kontrol ederken panel ve sohbet tıklamaları altına geçirir (WS_EX_TRANSPARENT), kanca onlara hiç rastlamaz.
 /// </summary>
 public sealed class HostInputGuard : HookThread
 {
@@ -250,9 +276,22 @@ public sealed class HostInputGuard : HookThread
     /// <summary>Fiziksel Ctrl+Alt+K basıldı (kanca iş parçacığında; hemen dönmelidir).</summary>
     public event Action? EmergencyStop;
 
+    /// <summary>Fiziksel giriş durumu değiştirebilir: panel boşta mıydı, olay tıklama mı (kanca iş parçacığında; hemen dönmelidir).</summary>
+    public event Action<bool, bool>? LocalInput;
+
     public HostInputGuard(LocalInputArbiter? arbiter = null) : base(keyboard: true, mouse: true)
     {
         _arbiter = arbiter;
+    }
+
+    private void NoteLocal(bool click)
+    {
+        if (_arbiter == null) return;
+        var now = Environment.TickCount64;
+        var wasActive = _arbiter.IsActive(now);
+        var panelWasIdle = !_arbiter.IsPanelInUse(now);
+        _arbiter.Note(now);
+        if (!wasActive || panelWasIdle) LocalInput?.Invoke(panelWasIdle, click);
     }
 
     protected override bool OnKeyboard(int message, uint vk, uint scan, uint flags)
@@ -260,7 +299,7 @@ public sealed class HostInputGuard : HookThread
         var injected = (flags & LlkhfInjected) != 0;
         if (injected) return IsOwnProcessWindow(GetForegroundWindow());
 
-        _arbiter?.Note(Environment.TickCount64);
+        NoteLocal(false);
         var down = message is WmKeyDown or WmSysKeyDown;
         switch (vk)
         {
@@ -285,7 +324,7 @@ public sealed class HostInputGuard : HookThread
     {
         if ((flags & LlmhfInjected) == 0)
         {
-            _arbiter?.Note(Environment.TickCount64);
+            NoteLocal(message != WmMouseMove);
             return false;
         }
         if (message == WmMouseMove) return false;
