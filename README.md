@@ -13,24 +13,24 @@ Yerel ağ için AnyDesk tarzı uzaktan destek uygulaması. Sunucu gerekmez; ayn�
 - **Sohbet:** Sohbet düğmesiyle açılıp kapanan, yarı saydam, hep önde duran yüzer pencere. Yeni mesajda düğme yanıp söner ve mesaj sayısı görünür. Destekçi karşının sohbet penceresini görmez, kendisininkini kullanır. Mesajlar diğer veriler gibi şifreli akıştan gider ve diske yazılmaz.
 - **Şifreleme:** Her oturum dört ayrı TCP akışı kullanır; hepsi ECDH + ECDSA el sıkışması ve AES-256-GCM ile şifrelidir. AES-GCM donanım hızlandırmalı olduğu için görüntü akışını yavaşlatmaz.
 
-## Oturum sırasında (destek alan)
+### Oturum sırasında (destek alan)
 
 - **Ctrl+Alt+K:** Oturumu anında bitirir. Yalnızca bu bilgisayarın fiziksel klavyesinden çalışır; destekçi aynı tuşlara basarsa hiçbir şey olmaz.
 - **Mavi çerçeve:** Paylaşılan ekranın kenarında yumuşak geçişli çerçeve. Tıklamaları engellemez, destekçinin görüntüsüne girmez.
 - **Üst panel:** Kırmızı *Sonlandır*, mavi *Kontrolleri göster*. Ekran, klavye, fare, dosya, pano ve ses izinleri anında değişir. Karar destek alan tarafta uygulanır. Panel destekçinin görüntüsünde görünmez ve destekçi ona tıklayamaz; panelin altında kalan alana tıklarsa tıklama işlemez.
 - **Cihaz sahibi önceliği:** Bilgisayarın kendi klavyesi ve faresi hiçbir zaman engellenmez. Cihaz sahibi bunları kullanınca (sohbet yazmak dahil) destekçinin kontrolü durur, yalnızca ekranı izler; ayarlanan süre (varsayılan 2 sn, Ayarlar'dan 0-30 sn) giriş olmazsa kontrol kendiliğinden geri döner. Bu sırada destekçinin konumu iki tarafta da %70 opak mavi bir imleçle görünür; imleç yalnızca gösterir, hiçbir şeye tıklamaz ve kontrol destekçiye dönünce kaybolur. Destekçi kontrol ederken destek alanın paneli ve sohbeti tıklamaları altındaki pencereye geçirir; cihaz sahibi dokununca yeniden tıklanabilir olur.
 
-## Kimlik ve giriş
+### Kimlik ve giriş
 
 NetChat 26 ile aynı cihaz kimliği kullanılır; aynı bilgisayar iki uygulamada da aynı cihaz kodunu gösterir (ör. `megacircuit#5543`). Profil dosyası ve şifre yoktur: ad `%AppData%\NetWorkers\settings.json`, kimlik anahtarı Windows hesabına bağlı (DPAPI) olarak `%AppData%\NetWorkers\identity.bin` içinde tutulur. İlk girişte ad sorulur; sonraki açılışlarda "Tekrar hoşgeldin ad" görünür.
 
-## Güncelleme
+### Güncelleme
 
 Uygulama açılışta yeni sürüm olup olmadığını denetler; varsa sorar, indirip doğrular, kendini günceller ve yeniden başlar. Oturum sürerken soru çıkmaz, oturum bitince sorulur. Ayarlar > *Güncellemeleri denetle* ile elle de denetlenebilir.
 
 Uygulama tek örnek çalışır: ikinci kez açılırsa çalışan örneğin penceresi öne gelir.
 
-## Yönetici yetkisi
+### Yönetici yetkisi
 
 Uygulama her açılışta kendini yönetici olarak yeniden başlatır; UAC onayı istenir. Böylece destekçi Görev Yöneticisi gibi yönetici pencerelerini de kullanabilir ve Ctrl+Alt+K bu pencereler öndeyken de çalışır. Destekçi, izin verilen ölçüde bilgisayarda yönetici gibi işlem yapabilir ve korumalı klasörleri okuyabilir. UAC reddedilirse uygulama normal yetkiyle çalışır; o zaman yönetici pencereleri kullanılamaz.
 
