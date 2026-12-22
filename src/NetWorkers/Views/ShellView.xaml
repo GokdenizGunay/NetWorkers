@@ -117,11 +117,11 @@
             <!-- Boş durum -->
             <StackPanel x:Name="EmptyState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
                 <c:Spinner Width="36" Height="36" HorizontalAlignment="Center" />
-                <TextBlock Text="Ağda NetWorkers çalışan cihazlar aranıyor…" Margin="0,14,0,0" FontSize="14" HorizontalAlignment="Center"
+                <TextBlock Text="Cihazlar aranıyor…" Margin="0,14,0,0" FontSize="14" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="Diğer cihazda da uygulamanın açık olduğundan ve Windows güvenlik duvarının özel ağlarda izin verdiğinden emin olun." />
+                           Text="NetWorkers diğer cihazda da açık olmalı." />
             </StackPanel>
         </Grid>
     </Grid>

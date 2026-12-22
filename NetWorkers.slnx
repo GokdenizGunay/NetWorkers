@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="src/NetWorkers/NetWorkers.csproj" />
+  <Project Path="src/NetWorkers.Service/NetWorkers.Service.csproj" />
+  <Project Path="src/NetWorkers.Setup/NetWorkers.Setup.csproj" />
   <Project Path="tests/NetWorkers.Tests/NetWorkers.Tests.csproj" />
 </Solution>

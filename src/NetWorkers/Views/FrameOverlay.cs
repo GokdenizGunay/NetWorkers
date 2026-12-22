@@ -20,7 +20,7 @@ public sealed class FrameOverlay
     private const byte ColorR = 0x1E;
     private const byte ColorG = 0x8F;
     private const byte ColorB = 0xFF;
-    private const double MaxAlpha = 0.85;
+    private const double MaxAlpha = 0.45;
     private const int FadeInMs = 600;
     private const int FadeOutMs = 350;
 
@@ -28,6 +28,7 @@ public sealed class FrameOverlay
 
     private readonly List<Strip> _strips = [];
     private MonitorInfo? _monitor;
+    private bool _visible = true;
 
     /// <summary>Çerçeveyi verilen ekranda yumuşakça gösterir; önceki ekrandaki yumuşakça kaybolur.</summary>
     public void ShowOn(MonitorInfo monitor)
@@ -68,13 +69,24 @@ public sealed class FrameOverlay
 #endif
             if (Environment.OSVersion.Version.Build >= 19041) SetWindowDisplayAffinity(source.Handle, WdaExcludeFromCapture);
             SetWindowPos(source.Handle, HwndTopmost, monitor.X + x, monitor.Y + y, w, h, SwpNoActivate | SwpShowWindow);
-            image.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(FadeInMs))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-            });
             _strips.Add(new Strip(source, image));
+            if (_visible) Fade(image, 1);
         }
     }
+
+    /// <summary>Kontrol cihaz sahibindeyken çerçeve yumuşakça kaybolur, destekçiye dönünce geri gelir.</summary>
+    public void SetVisible(bool visible)
+    {
+        if (_visible == visible) return;
+        _visible = visible;
+        foreach (var strip in _strips) Fade(strip.Image, visible ? 1 : 0);
+    }
+
+    private static void Fade(Image image, double to) =>
+        image.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(to > 0 ? FadeInMs : FadeOutMs))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
 
     /// <summary>Tam ekran uygulamalar öne geçerse çerçeveyi yeniden en üste alır.</summary>
     public void KeepOnTop()

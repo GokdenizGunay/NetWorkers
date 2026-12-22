@@ -111,22 +111,25 @@ public partial class MainWindow : FluentWindow
 
     // ------------------------------------------------------------------ Güncelleme
 
-    /// <summary>Güncellemeden sonraki ilk açılışta: "Güncellendi" bilgisi.</summary>
-    public void ShowUpdatedNotice(Version? previous)
+    /// <summary>Kurulumdan sonraki ilk açılışta sonucu bildirir. <paramref name="version"/>: önceki ya da kurulamayan sürüm.</summary>
+    public void ShowSetupOutcome(string outcome, string version)
     {
         var current = UpdateService.CurrentVersion.ToString(3);
-        var text = previous != null
-            ? $"NetWorkers, v{previous.ToString(3)} sürümünden v{current} sürümüne güncellendi."
-            : $"NetWorkers, v{current} sürümüne güncellendi.";
-        _ = WindowDialogs.ShowAsync("Güncellendi", MakeMessage(text), "Tamam", secondaryText: null, dismissable: false);
+        var (title, text) = outcome switch
+        {
+            "updated" => ("Güncellendi", $"v{version} → v{current}"),
+            "failed" => ("Güncelleme başarısız", $"v{version} kurulamadı. v{current} geri yüklendi."),
+            _ => (null, ""),
+        };
+        if (title != null) _ = WindowDialogs.ShowAsync(title, MakeMessage(text), "Tamam", secondaryText: null, dismissable: false);
     }
 
     /// <summary>"Yeni sürüm var" diyaloğu; "Güncelle" ile indirme ve kurulum başlar. Ayarlar'daki elle denetim de bunu kullanır.</summary>
     public async Task PromptUpdateAsync(UpdateInfo update)
     {
         if (App.IsUpdating) return;
-        var text = MakeMessage($"NetWorkers v{update.Version.ToString(3)} yayımlandı. Kullandığınız sürüm: v{UpdateService.CurrentVersion.ToString(3)}.\n\n" +
-                               "Güncelleme indirilip kurulduktan sonra uygulama yeniden başlatılır.");
+        var text = MakeMessage($"NetWorkers v{update.Version.ToString(3)} yayımlandı (sizde v{UpdateService.CurrentVersion.ToString(3)}). " +
+                               "Kurulunca uygulama yeniden açılır.");
         if (await WindowDialogs.ShowAsync("Yeni sürüm var", text, "Güncelle", "Daha sonra", dismissable: false)) await RunUpdateAsync(update);
     }
 
@@ -151,9 +154,9 @@ public partial class MainWindow : FluentWindow
                 bar.Value = percent;
                 ((System.Windows.Controls.TextBlock)status).Text = $"%{percent:0} · {p.Received / 1048576.0:0.0} / {p.Total / 1048576.0:0.0} MB";
             });
-            var downloaded = await App.Updates.DownloadAsync(update, progress);
-            ((System.Windows.Controls.TextBlock)status).Text = "Kuruluyor…";
-            UpdateService.InstallAndStart(downloaded);
+            // İndirme, doğrulama ve kurulum hizmette yapılır; UAC sorulmaz. Kurulum bitince hizmet uygulamayı yeniden açar.
+            using (var broker = Secure.SecureBroker.TryConnect() ?? throw new InvalidOperationException("NetWorkers hizmeti çalışmıyor"))
+                await Task.Run(() => broker.Update(progress));
             App.IsUpdating = false;
             ((App)Application.Current).ExitApplication();
         }
@@ -162,15 +165,12 @@ public partial class MainWindow : FluentWindow
             Core.Log.Error("Güncelleme başarısız", ex);
             App.IsUpdating = false;
             WindowDialogs.Dismiss();
-            // Tekrar denemek klasöre yazma izni yoksa işe yaramaz.
-            var noAccess = ex is UnauthorizedAccessException;
-            var reason = noAccess
-                ? "Uygulamanın bulunduğu klasöre yazma izni yok. Yeni sürümü elle indirip mevcut exe'nin yerine koyabilirsiniz."
-                : ex is TimeoutException or System.Net.Http.HttpRequestException or System.IO.IOException
-                    ? "İndirme sırasında internet bağlantısı kesildi. Mevcut sürüm değişmedi."
-                    : "İndirilen dosya doğrulanamadı. Mevcut sürüm değişmedi.";
+            var noService = ex is InvalidOperationException;
+            var reason = noService
+                ? "NetWorkers'ı yeniden kurmayı deneyin."
+                : ex.Message + " Mevcut sürüm değişmedi.";
             if (await WindowDialogs.ShowAsync("Güncelleme başarısız", FailureBody(reason, update),
-                    noAccess ? null : "Tekrar dene", noAccess ? "Kapat" : "Daha sonra", dismissable: false))
+                    noService ? null : "Tekrar dene", noService ? "Kapat" : "Daha sonra", dismissable: false))
                 await RunUpdateAsync(update);
         }
     }

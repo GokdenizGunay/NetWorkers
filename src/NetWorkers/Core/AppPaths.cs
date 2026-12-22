@@ -11,6 +11,9 @@ public static class AppPaths
     public const string AppName = "NetWorkers";
     public const string AppId = "NetWorkers";
 
+    /// <summary>C:\Program Files\NetWorkers. Yalnızca yöneticiler yazabilir.</summary>
+    public static string InstallDir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), AppName);
+
     public static string Instance { get; private set; } = "default";
 
     /// <summary>%AppData%\NetWorkers: ayarlar ve bu cihaza bağlı kimlik anahtarı.</summary>
@@ -21,10 +24,8 @@ public static class AppPaths
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string IdentityFile => Path.Combine(DataDir, "identity.bin");
 
-    /// <summary>Oturumda alınan dosyaların kaydedildiği klasör (İndirilenler\NetWorkers).</summary>
-    public static string ReceivedFilesDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads",
-        Instance == "default" ? "NetWorkers" : $"NetWorkers-{Instance}");
+    /// <summary>Hedef klasör seçilmediğinde alınan dosyaların konduğu yer: İndirilenler.</summary>
+    public static string DownloadsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
     /// <summary>Ayrıntılı (bilgi) günlüğü yalnızca "--log" ile açılır; hatalar her zaman yazılır (bkz. <see cref="Log"/>).</summary>
     public static bool LoggingEnabled { get; set; }
@@ -52,6 +53,9 @@ public static class Log
     private static readonly object Gate = new();
     private static bool _cleaned;
 
+    /// <summary>Kurulumun yönetici yetkisiyle çalıştırdığı denemede kapalıdır: yönetici, kullanıcının değiştirebildiği klasöre yazmasın.</summary>
+    public static bool Disabled { get; set; }
+
     public static string Directory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetWorkers", "logging");
 
@@ -75,6 +79,7 @@ public static class Log
 
     private static void Write(string level, string message)
     {
+        if (Disabled) return;
         message = Sanitize(message);
         try
         {

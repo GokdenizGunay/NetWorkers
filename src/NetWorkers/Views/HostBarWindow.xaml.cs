@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NetWorkers.Controls;
@@ -32,6 +34,7 @@ public partial class HostBarWindow : Window
     private bool _closing;
     private bool _noticeShown;
     private bool _ownerActive;
+    private bool _glowing;
 
     public HostBarWindow(HostSession session)
     {
@@ -39,7 +42,7 @@ public partial class HostBarWindow : Window
         _session = session;
         PeerText.Text = $"{session.Peer.Label} bağlı";
         PeerText.ToolTip = session.Peer.Label;
-        CodeText.Text = $"Ctrl+Alt+K ile her an sonlandırabilirsiniz · Bağlantı kodu: {session.Peer.SessionCode}";
+        CodeText.Text = $"Bitirmek için Ctrl+Alt+K · Kod: {session.Peer.SessionCode}";
 
         // Destek alanın sohbet penceresi ekran yakalamaya girmez: destekçi yalnızca kendisininkini görür.
         _chat = new ChatWindow(session, hideFromCapture: true, owner: null);
@@ -55,8 +58,7 @@ public partial class HostBarWindow : Window
         session.MonitorChanged += monitor => Dispatcher.BeginInvoke(() => OnMonitor(monitor));
         session.Files.TransferAdded += info => Dispatcher.BeginInvoke(() =>
         {
-            Transfers.Items2.Insert(0, info);
-            TransfersScroll.Visibility = Visibility.Visible;
+            ShowTransfer(info);
             ShowControls(true);
         });
         session.Files.Activity += text => Dispatcher.BeginInvoke(() =>
@@ -73,7 +75,16 @@ public partial class HostBarWindow : Window
             ActivityText.Text = text;
             ActivityText.Visibility = Visibility.Visible;
         });
-        Transfers.CancelRequested += info => session.Files.Cancel(info);
+        Received.CancelRequested += info => session.Files.Cancel(info);
+        Sent.CancelRequested += info => session.Files.Cancel(info);
+
+        if (!session.HasHelper)
+        {
+            SecureSwitch.IsChecked = false;
+            SecureSwitch.IsEnabled = false;
+            SecureRow.ToolTip = "Kullanılamıyor. NetWorkers'ı yeniden kurmayı deneyin.";
+        }
+        session.SecureDesktopChanged += allowed => Dispatcher.BeginInvoke(() => SecureSwitch.IsChecked = allowed);
 
         ApplyTheme();
         ThemeService.Changed += ApplyTheme;
@@ -165,14 +176,42 @@ public partial class HostBarWindow : Window
         if (isClick) operation.Wait(TimeSpan.FromMilliseconds(30));
     }
 
-    /// <summary>Mavi: kontrol destekçide. Açık gri: kontrol sahibinde (o kullanıyor ya da destekçinin klavye ve fare izni kapalı).</summary>
+    /// <summary>Yeşil: kontrol destekçide. Açık gri: kontrol sahibinde (o kullanıyor ya da destekçinin klavye ve fare izni kapalı); mavi çerçeve de görünmez.</summary>
     private void UpdateStatusDot()
     {
         var permissions = _session.CurrentPermissions;
-        StatusDot.Fill = !_ownerActive && (permissions.Mouse || permissions.Keyboard) ? SupporterDot : OwnerDot;
+        var supporter = !_ownerActive && (permissions.Mouse || permissions.Keyboard);
+        StatusDot.Fill = supporter ? SupporterDot : OwnerDot;
+        _frame.SetVisible(supporter);
+        Glow(supporter);
     }
 
-    private static readonly SolidColorBrush SupporterDot = Frozen(0x1E, 0x8F, 0xFF);
+    /// <summary>Kontrol destekçideyken panelin çevresinde mavi dış ışıma, değilse olağan gölge.</summary>
+    private void Glow(bool on)
+    {
+        if (_glowing == on) return;
+        _glowing = on;
+        var time = TimeSpan.FromMilliseconds(300);
+        BarGlow.BeginAnimation(DropShadowEffect.ColorProperty, new ColorAnimation(on ? GlowColor : Colors.Black, time));
+        BarGlow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(on ? 0.95 : 0.35, time));
+        BarGlow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, new DoubleAnimation(on ? 18 : 14, time));
+        BarGlow.BeginAnimation(DropShadowEffect.ShadowDepthProperty, new DoubleAnimation(on ? 0 : 2, time));
+    }
+
+    /// <summary>Işıma katmanından panelin kapladığı alanı çıkarır; yalnızca dışarı taşan bölüm görünür.</summary>
+    private void OnBarSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var margin = BarRoot.Margin;
+        var outer = new System.Windows.Rect(0, 0, e.NewSize.Width + margin.Left + margin.Right, e.NewSize.Height + margin.Top + margin.Bottom);
+        var clip = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        clip.Children.Add(new RectangleGeometry(outer));
+        clip.Children.Add(new RectangleGeometry(new System.Windows.Rect(margin.Left, margin.Top, e.NewSize.Width, e.NewSize.Height), 10, 10));
+        clip.Freeze();
+        GlowLayer.Clip = clip;
+    }
+
+    private static readonly SolidColorBrush SupporterDot = Frozen(0x2E, 0xCC, 0x71);
+    private static readonly Color GlowColor = Color.FromRgb(0x1E, 0x8F, 0xFF);
     private static readonly SolidColorBrush OwnerDot = Frozen(0xC8, 0xCC, 0xD1);
 
     private static SolidColorBrush Frozen(byte r, byte g, byte b)
@@ -251,6 +290,8 @@ public partial class HostBarWindow : Window
 
     private void OnEndClicked(object sender, RoutedEventArgs e) => _session.End();
 
+    private void OnSecureClicked(object sender, RoutedEventArgs e) => _session.SetSecureDesktop(SecureSwitch.IsChecked == true);
+
     private void OnChanged(object sender, RoutedEventArgs e) => Apply();
 
     private static ShareDirection Direction(bool? fromMe, bool? toMe) =>
@@ -297,7 +338,34 @@ public partial class HostBarWindow : Window
             Task.Run(() => _session.Files.SendPaths(paths));
     }
 
-    private void OnOpenFolderClicked(object sender, RoutedEventArgs e) => ShellView.OpenFolder(AppPaths.ReceivedFilesDir);
+    /// <summary>Alınanlar kendi listesinde kalır; gönderilenler bitince listeden çıkar.</summary>
+    private void ShowTransfer(TransferInfo info)
+    {
+        if (!info.IsOutgoing)
+        {
+            Received.Items2.Insert(0, info);
+            ReceivedScroll.Visibility = Visibility.Visible;
+            NoReceivedText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        Sent.Items2.Insert(0, info);
+        SentScroll.Visibility = Visibility.Visible;
+        info.PropertyChanged += OnSentChanged;
+        if (!info.IsActive) RemoveSentLater(info);
+    }
+
+    private void OnSentChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TransferInfo.IsActive) && sender is TransferInfo { IsActive: false } info) Dispatcher.BeginInvoke(() => RemoveSentLater(info));
+    }
+
+    private async void RemoveSentLater(TransferInfo info)
+    {
+        info.PropertyChanged -= OnSentChanged;
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        Sent.Items2.Remove(info);
+        if (Sent.Items2.Count == 0) SentScroll.Visibility = Visibility.Collapsed;
+    }
 
     /// <summary>Oturum bitti: çerçeve yumuşakça kaybolur, panel kapanır.</summary>
     public void CloseWithFade()

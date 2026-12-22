@@ -114,6 +114,8 @@ public sealed class FileOffer : Packet
     /// <summary>Alıcının klasörüne göre göreli yol (klasör gönderiminde alt klasörlerle).</summary>
     public string Path { get; set; } = "";
     public long Size { get; set; }
+    /// <summary>Destekçinin destek alan cihazda seçtiği klasör; yoksa "İndirilenler". Eski sürümler ve Pardus bu alanı yok sayar.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Folder { get; set; }
 }
 
 public sealed class FileDone : Packet
@@ -132,6 +134,8 @@ public sealed class ListDirRequest : Packet
 {
     public Guid RequestId { get; set; }
     public string Path { get; set; } = "";
+    /// <summary>Gönderilecek dosyalara hedef seçiliyor: yalnızca klasörler istenir.</summary>
+    public bool FoldersOnly { get; set; }
 }
 
 public sealed class RemoteEntry
@@ -149,6 +153,8 @@ public sealed class ListDirResponse : Packet
     public string? Parent { get; set; }
     public List<RemoteEntry> Entries { get; set; } = [];
     public string? Error { get; set; }
+    /// <summary>Karşı taraf <see cref="FileOffer.Folder"/> alanını uyguluyor; eski sürümlerden gelmez.</summary>
+    public bool CanChooseFolder { get; set; }
 }
 
 /// <summary>Destekçi uzak dosya listesini kapattı.</summary>
@@ -187,6 +193,8 @@ public static class Frame
     public const byte Heartbeat = 8;
     /// <summary>Destekçi duraklatılmışken farenin konumu: uygulanmaz, yalnızca mavi imleç olarak çizilir.</summary>
     public const byte PointerHint = 9;
+    /// <summary>Ctrl+Alt+Del isteği. Yalnızca güvenli masaüstü izni açıkken, destek alanın hizmeti tarafından uygulanır.</summary>
+    public const byte SecureAttention = 10;
     // Toplu veri akışı
     public const byte FileChunk = 0x21;
     public const byte Clipboard = 0x22;

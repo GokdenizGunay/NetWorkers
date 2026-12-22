@@ -23,8 +23,8 @@ public partial class ShellView : UserControl
     {
         InitializeComponent();
         var settings = App.Settings;
-        MyName.Text = settings.DisplayName + PeerInfo.Tag(DeviceCode.Current);
-        MyDevice.Text = DeviceCode.Label(DeviceCode.Current, settings.DisplayName);
+        MyName.Text = settings.DisplayName;
+        MyDevice.Text = DeviceCode.Label(DeviceCode.Current);
         MyAvatar.Text = Initials(settings.DisplayName);
         MyAvatar.Key = App.Identity.Id;
 
@@ -95,13 +95,13 @@ public partial class ShellView : UserControl
         if ((sender as FrameworkElement)?.DataContext is not PeerInfo peer) return;
 
         var panel = new StackPanel();
-        var address = new TextBlock { Text = $"{peer.DeviceCode ?? "Cihaz kodu yok"} · {peer.Address}", FontSize = 12.5, Margin = new Thickness(0, 0, 0, 14) };
+        var address = new TextBlock { Text = $"{(peer.DeviceCode is { } code ? DeviceCode.Label(code) : "Kimlik yok")} · {peer.Address}", FontSize = 12.5, Margin = new Thickness(0, 0, 0, 14) };
         address.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         panel.Children.Add(address);
         panel.Children.Add(MakeOption(peer, SessionKind.RequestSupport, SymbolRegular.PersonSupport24, "Destek iste",
-            "Bu cihaz ekranınızı görür ve size yardım eder."));
+            "Bu cihaz ekranınızı görür ve yönetir."));
         panel.Children.Add(MakeOption(peer, SessionKind.RequestControl, SymbolRegular.DesktopCursor24, "Kontrol iste",
-            "Bu cihazın sahibi onaylarsa ekranını görür ve yönetirsiniz."));
+            "Bu cihazın ekranını görür ve yönetirsiniz."));
 
         _ = Dialogs.ShowAsync(peer.Label, panel, null, "Kapat", width: 460);
     }
@@ -144,7 +144,9 @@ public partial class ShellView : UserControl
         waiting.Children.Add(new Spinner { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center });
         var label = new TextBlock
         {
-            Text = $"{peer.Label} yanıtı bekleniyor. Karşı taraf onaylayana kadar bağlantı kurulmaz.",
+            Text = kind == SessionKind.RequestSupport && Secure.SecureBroker.IsServiceRunning
+                ? $"Önce siz, sonra {peer.Label} onaylamalı."
+                : $"{peer.Label} onaylamalı.",
             Margin = new Thickness(12, 0, 0, 0),
             MaxWidth = 340,
             TextWrapping = TextWrapping.Wrap,
@@ -194,15 +196,6 @@ public partial class ShellView : UserControl
         panel.Children.Add(Group("Destek oturumu", MakeHandoverRow()));
 
         panel.Children.Add(MakeUpdateSection());
-
-        var folder = new Wpf.Ui.Controls.Button
-        {
-            Content = "Alınan dosyalar klasörünü aç",
-            Icon = new SymbolIcon(SymbolRegular.FolderOpen20),
-            Margin = new Thickness(0, 12, 0, 0),
-        };
-        folder.Click += (_, _) => OpenFolder(AppPaths.ReceivedFilesDir);
-        panel.Children.Add(folder);
 
         var signOut = new Wpf.Ui.Controls.Button
         {
@@ -279,9 +272,9 @@ public partial class ShellView : UserControl
             result.Text = outcome switch
             {
                 UpdateCheckResult.UpToDate => "En güncel sürümü kullanıyorsunuz.",
-                UpdateCheckResult.NotSupported => "Geliştirme derlemesi güncellenemez.",
+                UpdateCheckResult.NotSupported => "Bu kopya kurulu değil.",
                 UpdateCheckResult.UpdateAvailable => "Yeni sürüm bulundu.",
-                _ => "Denetlenemedi. İnternet bağlantınızı kontrol edin.",
+                _ => "Denetlenemedi. İnternete bağlı mısınız?",
             };
             if (outcome == UpdateCheckResult.UpdateAvailable && App.Updates.Available is { } update)
                 await ((MainWindow)Application.Current.MainWindow).PromptUpdateAsync(update);
@@ -353,18 +346,5 @@ public partial class ShellView : UserControl
         toggle.Checked += (_, _) => changed(true);
         toggle.Unchecked += (_, _) => changed(false);
         return toggle;
-    }
-
-    public static void OpenFolder(string path)
-    {
-        try
-        {
-            Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            Log.Error("Klasör açılamadı", ex);
-        }
     }
 }

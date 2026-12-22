@@ -33,16 +33,15 @@ public partial class IncomingRequestWindow : FluentWindow
         PeerAvatar.Text = new PeerInfo { Id = peer.Id, Name = peer.Name }.Initials;
         if (request.WillShareMyScreen)
         {
-            Headline.Text = $"{peer.Label} bu bilgisayarı kontrol etmek istiyor";
-            Details.Text = "Kabul ederseniz ekranınızı görebilir, klavye ve farenizi kullanabilir. İzinleri oturum boyunca üst panelden değiştirebilir, " +
-                           "Ctrl+Alt+K ile her an sonlandırabilirsiniz.";
+            Headline.Text = $"{peer.Label} bağlanmak istiyor";
+            Details.Text = "Ekranınızı görür, klavye ve farenizi kullanır. Bitirmek için Ctrl+Alt+K.";
         }
         else
         {
             Headline.Text = $"{peer.Label} sizden destek istiyor";
-            Details.Text = "Kabul ederseniz bu kişinin ekranını görür ve izin verdiği ölçüde yardım edebilirsiniz.";
+            Details.Text = "Ekranını görür ve yönetirsiniz.";
         }
-        CodeText.Text = $"Cihaz: {peer.DeviceCode ?? "bilinmiyor"} · Bağlantı kodu: {peer.SessionCode}";
+        CodeText.Text = (peer.DeviceCode is { } code ? Core.DeviceCode.Label(code) + " · " : "") + $"Kod: {peer.SessionCode}";
 
         _timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
         _timer.Tick += (_, _) =>

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|purge)
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database -q /usr/share/applications || true
+        fi
+        ;;
+esac
+
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/networkers
+    if command -v ufw >/dev/null 2>&1; then
+        ufw delete allow 45464/udp >/dev/null 2>&1 || true
+        ufw delete allow 45465/tcp >/dev/null 2>&1 || true
+    fi
+fi
+exit 0

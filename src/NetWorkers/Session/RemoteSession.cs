@@ -13,7 +13,7 @@ public sealed record SessionLanes(SecureChannel Control, SecureChannel Video, Se
 /// <summary>Karşı taraf bilgisi; el sıkışmada doğrulanan kimlikten gelir.</summary>
 public sealed record SessionPeer(string Id, string Name, string? DeviceCode, string SessionCode)
 {
-    public string Label => DeviceCode is { } code ? $"{Name}{Net.PeerInfo.Tag(code)}" : Name;
+    public string Label => Name;
 }
 
 /// <summary>

@@ -29,6 +29,12 @@ public sealed record SessionPermissions
     public bool Audio { get; init; } = true;
     public ShareDirection AudioDirection { get; init; } = ShareDirection.HostToSupporter;
 
+    /// <summary>
+    /// Destekçi UAC, kilit ve Ctrl+Alt+Del ekranlarını görüp kullanabilir. Yalnızca NetWorkers hizmeti çalışırken doğru olur ve kararı
+    /// yardımcı uygular; burada destekçiye bildirmek için bulunur. Bu alanı göndermeyen eski sürümlerde ve Pardus'ta kapalı sayılır.
+    /// </summary>
+    public bool SecureDesktop { get; init; }
+
     private static bool FromHost(bool enabled, ShareDirection d) => enabled && d != ShareDirection.SupporterToHost;
     private static bool FromSupporter(bool enabled, ShareDirection d) => enabled && d != ShareDirection.HostToSupporter;
 

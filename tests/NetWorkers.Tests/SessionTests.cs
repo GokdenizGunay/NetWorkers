@@ -184,7 +184,7 @@ public sealed class SessionTests : IDisposable
 
         host.UpdatePermissions(host.CurrentPermissions with { Screen = false });
         await WaitUntil(() => state != null, what: "Duraklatma bildirilmeli");
-        Assert.Contains("duraklatıldı", state);
+        Assert.Contains("kapattı", state);
         await Task.Delay(300);
         var before = viewer.VideoBytes;
         await Task.Delay(500);
@@ -236,6 +236,55 @@ public sealed class SessionTests : IDisposable
         await Task.Delay(400);
         Assert.False(File.Exists(Path.Combine(hostFolder, "zorla.bin")));
     }
+
+    [Fact]
+    public async Task File_ToFolderChosenBySupporter_ArrivesThere()
+    {
+        var (_, viewer, hostFolder, _) = await ConnectAsync();
+        var target = Directory.CreateDirectory(Path.Combine(_root, "Hedef klasör")).FullName;
+        MakeFile(target, "zaten var.txt", 10);
+        Directory.CreateDirectory(Path.Combine(target, "alt"));
+
+        var listing = await viewer.Files.ListRemoteAsync(target, foldersOnly: true);
+        Assert.True(listing.CanChooseFolder);
+        Assert.Equal(["alt"], listing.Entries.Select(e => e.Name));
+
+        viewer.Files.SendPaths([MakeFile(_root, "belge.bin", 50_000)], target);
+        await WaitUntil(() => File.Exists(Path.Combine(target, "belge.bin")), 5000, "Dosya seçilen klasöre konmalı");
+        Assert.False(File.Exists(Path.Combine(hostFolder, "belge.bin")));
+    }
+
+    [Fact]
+    public async Task File_FolderChoice_NeedsMousePermission()
+    {
+        var (host, viewer, hostFolder, _) = await ConnectAsync();
+        var target = Directory.CreateDirectory(Path.Combine(_root, "Başlangıç")).FullName;
+        host.UpdatePermissions(host.CurrentPermissions with { Mouse = false });
+        await WaitUntil(() => !viewer.CurrentPermissions.Mouse, 2000);
+
+        var listing = await viewer.Files.ListRemoteAsync("", foldersOnly: true);
+        Assert.False(listing.CanChooseFolder);
+        Assert.Empty(listing.Entries);
+        TransferInfo? outgoing = null;
+        viewer.Files.TransferAdded += t => outgoing = t;
+        viewer.Files.SendPaths([MakeFile(_root, "zararlı.bin", 100)], target);
+        await WaitUntil(() => outgoing is { State: TransferState.Cancelled or TransferState.Completed }, 3000);
+        await Task.Delay(300);
+        Assert.Empty(Directory.GetFiles(target));
+
+        // Klasör seçilmezse "Alınan dosyalar"a gitmeyi sürdürür.
+        viewer.Files.SendPaths([MakeFile(_root, "olağan.bin", 100)]);
+        await WaitUntil(() => File.Exists(Path.Combine(hostFolder, "olağan.bin")), 3000);
+    }
+
+    [Theory]
+    [InlineData(@"\\sunucu\paylaşım")]
+    [InlineData(@"\\?\C:\Windows")]
+    [InlineData("//sunucu/x")]
+    [InlineData("göreli")]
+    [InlineData("C:göreli")]
+    [InlineData(@"C:\yok-böyle-bir-klasör")]
+    public void File_TargetFolder_RejectsUnsafePaths(string path) => Assert.Null(FileTransferService.TargetFolder(path));
 
     [Fact]
     public async Task File_PathTraversal_FromPeer_IsRejected()
@@ -309,10 +358,10 @@ public sealed class SessionTests : IDisposable
         var (host, viewer, _, _) = await ConnectAsync();
         (string? Reason, bool ByPeer)? viewerEnded = null;
         viewer.Ended += (r, p) => viewerEnded = (r, p);
-        host.End("Destek alan oturumu Ctrl+Alt+K ile sonlandırdı.");
+        host.End("Bağlantı kapatıldı.");
         await WaitUntil(() => viewerEnded != null, 3000, "Destekçi kapanmalı");
         Assert.True(viewerEnded!.Value.ByPeer);
-        Assert.Contains("Ctrl+Alt+K", viewerEnded.Value.Reason);
+        Assert.Equal("Bağlantı kapatıldı.", viewerEnded.Value.Reason);
         await WaitUntil(() => _managers.All(m => m.Active == null), 3000);
     }
 

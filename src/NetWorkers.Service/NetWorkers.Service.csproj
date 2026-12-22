@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>NetWorkers.Service</AssemblyName>
+    <RootNamespace>NetWorkers.Service</RootNamespace>
+    <Product>NetWorkers</Product>
+    <AssemblyTitle>NetWorkers Hizmeti</AssemblyTitle>
+    <Description>NetWorkers Hizmeti</Description>
+    <Version>1.3.0</Version>
+    <InformationalVersion>1.3.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Company>Gökdeniz G.</Company>
+    <Authors>Gökdeniz G.</Authors>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <ApplicationIcon>..\NetWorkers\Assets\networkers.ico</ApplicationIcon>
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Using Remove="System.Windows" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+    <ProjectReference Include="..\NetWorkers\NetWorkers.csproj" />
+    <EmbeddedResource Include="..\NetWorkers\Assets\networkers.png" LogicalName="networkers.png" />
+    <InternalsVisibleTo Include="NetWorkers.Tests" />
+  </ItemGroup>
+
+</Project>

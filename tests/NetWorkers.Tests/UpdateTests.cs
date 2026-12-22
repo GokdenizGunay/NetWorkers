@@ -53,17 +53,32 @@ public class UpdateTests
     }
 
     [Fact]
-    public void FinishUpdate_IgnoresArbitraryPath()
+    public void RemoveReplaced_IgnoresFilesThatAreNotNetWorkers()
     {
-        var victim = Path.GetTempFileName();
+        var text = Path.GetTempFileName();
+        var other = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), other);
         try
         {
-            UpdateService.FinishUpdate(-1, victim);
-            Assert.True(File.Exists(victim), "Komut satırından verilen başka bir dosya silinmemeli");
+            UpdateService.RemoveReplaced([text, other]);
+            Assert.True(File.Exists(text) && File.Exists(other), "Komut satırından verilen başka bir dosya silinmemeli");
         }
         finally
         {
-            File.Delete(victim);
+            File.Delete(text);
+            File.Delete(other);
         }
     }
+
+    [Theory]
+    [InlineData("https://github.com/GokdenizGunay/NetWorkers/releases/download/v1.4.0/NetWorkers-Kurulum.exe", true)]
+    [InlineData("https://github.com/baskasi/NetWorkers/releases/download/v1.4.0/NetWorkers-Kurulum.exe", false)]
+    [InlineData("https://github.com.kotu.example/GokdenizGunay/NetWorkers/releases/download/x.exe", false)]
+    [InlineData("http://github.com/GokdenizGunay/NetWorkers/releases/download/x.exe", false)]
+    public void Service_InstallsOnlyFromThisRepository(string url, bool trusted) =>
+        Assert.Equal(trusted, UpdateService.IsTrusted(new UpdateInfo(new Version(1, 4, 0), url, 100, new string('a', 64), ""), false));
+
+    [Fact]
+    public void Service_RequiresHash() =>
+        Assert.False(UpdateService.IsTrusted(new UpdateInfo(new Version(1, 4, 0), UpdateService.DownloadPrefix + "x.exe", 100, null, ""), false));
 }

@@ -73,7 +73,6 @@
                         <ui:Button DockPanel.Dock="Right" Appearance="Transparent" Padding="6" Click="OnCloseTransfersClicked" ToolTip="Kapat">
                             <ui:SymbolIcon Symbol="Dismiss16" FontSize="14" />
                         </ui:Button>
-                        <ui:Button DockPanel.Dock="Right" Appearance="Transparent" Padding="8,4" FontSize="12.5" Margin="0,0,4,0" Content="Klasörü aç" Click="OnOpenFolderClicked" />
                         <TextBlock Text="Aktarımlar" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     </DockPanel>
@@ -93,7 +92,7 @@
                           SelectionChanged="OnMonitorSelected" AutomationProperties.Name="Ekran" ToolTip="Uzak ekran" />
                 <ComboBox x:Name="QualityBox" DockPanel.Dock="Left" Width="118" Margin="0,0,6,0" FontSize="13" SelectionChanged="OnQualitySelected"
                           AutomationProperties.Name="Görüntü kalitesi" ToolTip="Görüntü kalitesi">
-                    <ComboBoxItem Content="Akıcı" ToolTip="Düşük bant genişliği" />
+                    <ComboBoxItem Content="Akıcı" ToolTip="Yavaş ağlar için" />
                     <ComboBoxItem Content="Dengeli" />
                     <ComboBoxItem Content="Yüksek" ToolTip="Hızlı ağlar için en net görüntü" />
                 </ComboBox>
@@ -124,6 +123,8 @@
                 </ui:Button>
 
                 <v:ChatButton x:Name="ChatToggle" DockPanel.Dock="Left" />
+                <ui:Button x:Name="SasButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Content="Ctrl+Alt+Del" Click="OnSasClicked" Visibility="Collapsed"
+                           ToolTip="Karşı cihazda Ctrl+Alt+Del ekranını açar" AutomationProperties.Name="Ctrl+Alt+Del gönder" />
 
                 <ui:Button DockPanel.Dock="Right" Content="Sonlandır" Foreground="White" Margin="6,0,0,0" Padding="12,5" FontSize="13"
                            Background="#C42B1C" MouseOverBackground="#D13A2A" PressedBackground="#A32316" BorderThickness="0" Click="OnEndClicked" />

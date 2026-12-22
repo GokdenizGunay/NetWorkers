@@ -47,40 +47,10 @@ public static class DeviceCode
     /// <summary>Bu cihazın kodu.</summary>
     public static string Current => Lazy.Value.Code;
 
-    /// <summary>Uygulamada gösterilen biçim: cihaz kodu ve o cihazda açık profilin adı ("megacircuit#5543-elaa").</summary>
-    public static string Label(string code, string profileName) => $"{code}-{profileName}";
-
     /// <summary>
-    /// Kısa etiket: "#5543"; <paramref name="letters"/> &gt; 0 ise kodun numaradan önceki son harfleri büyük harfle
-    /// başa eklenir ("T#5543", "IT#5543"). Aynı numaralı farklı cihazları ayırt etmek için.
+    /// Gösterilen cihaz kimliği: "Megacircuit#5543". Ağdaki değer küçük harfli kalır; eski sürümler ve Pardus aynı değeri kullanır.
     /// </summary>
-    public static string Suffix(string code, int letters)
-    {
-        var hash = code.LastIndexOf('#');
-        if (hash < 0) return "#" + code;
-        var word = code[..hash];
-        letters = Math.Clamp(letters, 0, word.Length);
-        return word[^letters..].ToUpperInvariant() + code[hash..];
-    }
-
-    /// <summary>
-    /// Verilen cihaz kodları için en kısa ayırt edici etiketler: numara tek başına yetiyorsa "#5543", aynı numaralı
-    /// başka bir cihaz varsa yetecek kadar harf eklenir ("T#5543"). Aynı cihazdaki profiller aynı kodu paylaşır.
-    /// </summary>
-    public static Dictionary<string, string> Suffixes(IEnumerable<string> codes)
-    {
-        var distinct = codes.Distinct(StringComparer.Ordinal).ToList();
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var code in distinct)
-        {
-            var letters = 0;
-            var maxLetters = Math.Max(0, code.LastIndexOf('#'));
-            while (letters < maxLetters && distinct.Any(other => other != code && Suffix(other, letters) == Suffix(code, letters)))
-                letters++;
-            result[code] = Suffix(code, letters);
-        }
-        return result;
-    }
+    public static string Label(string code) => code.Length == 0 ? code : char.ToUpperInvariant(code[0]) + code[1..];
 
     /// <summary>Kodun hangi kaynaktan türetildiği ("anakart", "disk" ya da "windows"); günlük ve test için.</summary>
     public static string Source => Lazy.Value.Source;

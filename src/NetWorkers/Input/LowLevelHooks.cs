@@ -34,6 +34,9 @@ public abstract unsafe class HookThread : IDisposable
     private IntPtr _keyboardHook;
     private IntPtr _mouseHook;
 
+    /// <summary>Kanca iş parçacığının ilk işi (yardımcıda: iş parçacığını etkin masaüstüne bağlamak).</summary>
+    public Action? ThreadStarting { get; init; }
+
     protected HookThread(bool keyboard, bool mouse)
     {
         _keyboard = keyboard;
@@ -51,6 +54,7 @@ public abstract unsafe class HookThread : IDisposable
 
     private void Run()
     {
+        ThreadStarting?.Invoke();
         _threadId = GetCurrentThreadId();
         Warmup();
         Install();
@@ -161,11 +165,14 @@ public abstract unsafe class HookThread : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected static bool IsOwnProcessWindow(IntPtr hwnd)
+    /// <summary>Kendi sürecinden başka korunacak süreç (yardımcıda: NetWorkers arayüzü).</summary>
+    public uint ProtectedProcess { get; init; }
+
+    protected bool IsProtectedWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return false;
         GetWindowThreadProcessId(hwnd, out var pid);
-        return pid == (uint)Environment.ProcessId;
+        return pid == (uint)Environment.ProcessId || (ProtectedProcess != 0 && pid == ProtectedProcess);
     }
 
     private delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
@@ -279,6 +286,9 @@ public sealed class HostInputGuard : HookThread
     /// <summary>Fiziksel giriş durumu değiştirebilir: panel boşta mıydı, olay tıklama mı (kanca iş parçacığında; hemen dönmelidir).</summary>
     public event Action<bool, bool>? LocalInput;
 
+    /// <summary>Fiziksel sol tıklamanın altındaki pencere (kanca iş parçacığında; hemen dönmelidir).</summary>
+    public event Action<IntPtr>? LocalClick;
+
     public HostInputGuard(LocalInputArbiter? arbiter = null) : base(keyboard: true, mouse: true)
     {
         _arbiter = arbiter;
@@ -297,7 +307,7 @@ public sealed class HostInputGuard : HookThread
     protected override bool OnKeyboard(int message, uint vk, uint scan, uint flags)
     {
         var injected = (flags & LlkhfInjected) != 0;
-        if (injected) return IsOwnProcessWindow(GetForegroundWindow());
+        if (injected) return IsProtectedWindow(GetForegroundWindow());
 
         NoteLocal(false);
         var down = message is WmKeyDown or WmSysKeyDown;
@@ -325,11 +335,12 @@ public sealed class HostInputGuard : HookThread
         if ((flags & LlmhfInjected) == 0)
         {
             NoteLocal(message != WmMouseMove);
+            if (message is 0x0201 or 0x0202 /* WM_LBUTTONDOWN, WM_LBUTTONUP */) LocalClick?.Invoke(WindowFromPoint(new Point { X = x, Y = y }));
             return false;
         }
         if (message == WmMouseMove) return false;
         var point = new Point { X = x, Y = y };
-        return IsOwnProcessWindow(WindowFromPoint(point));
+        return IsProtectedWindow(WindowFromPoint(point));
     }
 
     [StructLayout(LayoutKind.Sequential)]

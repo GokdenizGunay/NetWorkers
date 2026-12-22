@@ -40,7 +40,7 @@
                 <TextBlock x:Name="TitleText" Text="NetWorkers" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"
                            TextAlignment="Center" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock x:Name="SubtitleText" Text="Yerel ağınızdaki cihazlara destek verin veya destek alın" FontSize="16" Margin="0,6,0,0"
+                <TextBlock x:Name="SubtitleText" Text="Aynı ağdaki cihazlara destek verin veya destek alın" FontSize="16" Margin="0,6,0,0"
                            HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 

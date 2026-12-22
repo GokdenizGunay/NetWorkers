@@ -32,6 +32,7 @@ public partial class ViewerWindow : FluentWindow
     private readonly ViewerKeyboardHook _keyboard;
     private readonly ChatWindow _chat;
     private bool _ownerActive;
+    private bool _pickingFolder;
     private readonly HashSet<(int Scan, bool Extended, int Vk)> _pressed = [];
     private IntPtr _handle;
     private WriteableBitmap? _bitmap;
@@ -40,6 +41,7 @@ public partial class ViewerWindow : FluentWindow
     private bool _loadingMonitors;
     private bool _speakerOn = true;
     private bool _micOn;
+    private bool _permissionsKnown;
     private bool _closingFromSession;
     private SessionPermissions _permissions = new();
     private string? _captureMessage;
@@ -231,17 +233,22 @@ public partial class ViewerWindow : FluentWindow
     {
         var previous = _permissions;
         _permissions = p;
-        if (IsLoaded)
+        // İlk izin paketi bir değişiklik değildir.
+        if (IsLoaded && _permissionsKnown)
         {
             NotifyChange(previous.Keyboard, p.Keyboard, "Klavye erişimi");
             NotifyChange(previous.Mouse, p.Mouse, "Fare erişimi");
             NotifyChange(previous.Screen, p.Screen, "Ekran paylaşımı");
+            NotifyChange(previous.SecureDesktop, p.SecureDesktop, "Güvenli masaüstüne erişim");
             if (previous.FilesFromSupporter != p.FilesFromSupporter || previous.FilesFromHost != p.FilesFromHost) ShowToast("Dosya aktarımı izni değişti.");
             if (previous.ClipboardFromHost != p.ClipboardFromHost || previous.ClipboardFromSupporter != p.ClipboardFromSupporter) ShowToast("Pano izni değişti.");
             if (previous.AudioFromHost != p.AudioFromHost || previous.AudioFromSupporter != p.AudioFromSupporter) ShowToast("Ses izni değişti.");
         }
 
         UpdateAccessText();
+        _permissionsKnown = IsLoaded;
+        SasButton.Visibility = p.SecureDesktop ? Visibility.Visible : Visibility.Collapsed;
+        SasButton.IsEnabled = p.Keyboard;
         SendFileButton.IsEnabled = p.FilesFromSupporter;
         RemoteFilesButton.IsEnabled = p.FilesFromHost;
         SpeakerButton.IsEnabled = p.AudioFromHost;
@@ -512,14 +519,39 @@ public partial class ViewerWindow : FluentWindow
         if (dialog.ShowDialog(this) == true) SendPaths(dialog.FileNames);
     }
 
-    private void SendPaths(string[] paths)
+    /// <summary>Önce karşı cihazda nereye konulacağı seçilir. Eski sürümler ve Pardus seçimi desteklemez; orada varsayılan klasöre gider.</summary>
+    private async void SendPaths(string[] paths)
     {
         if (!_permissions.FilesFromSupporter)
         {
             ShowToast("Destek alan dosya almaya izin vermiyor.");
             return;
         }
-        Task.Run(() => _session.Files.SendPaths(paths));
+        if (_pickingFolder || paths.Length == 0) return;
+        _pickingFolder = true;
+        string? folder = null;
+        try
+        {
+            if ((await _session.Files.ListRemoteAsync("", foldersOnly: true)).CanChooseFolder)
+            {
+                var view = new RemoteFilesView(_session.Files, pickFolder: true);
+                Action? refresh = null;
+                view.SelectionChanged += () => refresh?.Invoke();
+                if (!await Dialogs.ShowAsync("Nereye gönderilsin?", view, "Gönder", "Vazgeç",
+                        canSubmit: () => view.TargetFolder.Length > 0, bindRefresh: r => refresh = r, width: 640)) return;
+                folder = view.TargetFolder;
+            }
+            else
+            {
+                ShowToast("Karşı cihaz klasör seçimini desteklemiyor.");
+            }
+        }
+        finally
+        {
+            _pickingFolder = false;
+            _session.Files.EndBrowse();
+        }
+        await Task.Run(() => _session.Files.SendPaths(paths, folder));
     }
 
     private async void OnRemoteFilesClicked(object sender, RoutedEventArgs e)
@@ -544,8 +576,6 @@ public partial class ViewerWindow : FluentWindow
         TransfersPanel.Visibility = TransfersPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
     private void OnCloseTransfersClicked(object sender, RoutedEventArgs e) => TransfersPanel.Visibility = Visibility.Collapsed;
-
-    private void OnOpenFolderClicked(object sender, RoutedEventArgs e) => ShellView.OpenFolder(AppPaths.ReceivedFilesDir);
 
     // ------------------------------------------------------------------ Tam ekran
 
@@ -592,6 +622,12 @@ public partial class ViewerWindow : FluentWindow
     }
 
     // ------------------------------------------------------------------ Kapanış
+
+    private void OnSasClicked(object sender, RoutedEventArgs e)
+    {
+        _session.SendSecureAttention();
+        Surface.Focus();
+    }
 
     private void OnEndClicked(object sender, RoutedEventArgs e) => _session.End();
 

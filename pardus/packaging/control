@@ -1,0 +1,15 @@
+Package: networkers
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Gökdeniz G.
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.34), libgcc-s1, libstdc++6, zlib1g, libssl3 | libssl3t64, libfontconfig1, libfreetype6, libx11-6, libxext6, libxi6, libxtst6, libxfixes3, libxrandr2, libxcursor1, libxcomposite1
+Recommends: libpulse0, libnotify-bin, xdg-utils, libgtk-3-0
+Section: net
+Priority: optional
+Homepage: https://github.com/GokdenizGunay/NetWorkers
+Description: Yerel ağ uzaktan destek uygulaması (Pardus / ETAP)
+ NetWorkers, aynı yerel ağdaki bilgisayarlar ve etkileşimli tahtalar arasında
+ sunucusuz, uçtan uca şifreli uzaktan destek sağlar: ekran paylaşımı, uzaktan
+ kontrol, dosya aktarımı, pano, ses ve sohbet. Windows sürümüyle birlikte
+ çalışır. Kurulum internet bağlantısı gerektirmez; gereken her şey pakettedir.

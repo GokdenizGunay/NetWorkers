@@ -14,14 +14,13 @@ public sealed partial class PeerInfo : ObservableObject
     [ObservableProperty] private string? _deviceCode;
     [ObservableProperty] private SupportRole _role;
     [ObservableProperty] private bool _busy;
-    [ObservableProperty] private string _deviceTag = "";
 
     public IPAddress Address { get; set; } = IPAddress.None;
     public int Port { get; set; }
     public long LastSeen { get; set; }
 
-    /// <summary>Ekranda görünen ad: "ayşe#5543".</summary>
-    public string Label => Name + DeviceTag;
+    /// <summary>Ekranda görünen ad. Ağda aynı ad iki kez kullanılamaz.</summary>
+    public string Label => Name;
 
     public string Initials
     {
@@ -50,17 +49,8 @@ public sealed partial class PeerInfo : ObservableObject
         OnPropertyChanged(nameof(Initials));
     }
 
-    partial void OnDeviceTagChanged(string value) => OnPropertyChanged(nameof(Label));
     partial void OnBusyChanged(bool value) => OnPropertyChanged(nameof(StatusText));
     partial void OnRoleChanged(SupportRole value) => OnPropertyChanged(nameof(StatusText));
-
-    /// <summary>Cihaz kodunun numara kısmı: "megacircuit#5543" → "#5543".</summary>
-    public static string Tag(string? deviceCode)
-    {
-        if (string.IsNullOrEmpty(deviceCode)) return "";
-        var hash = deviceCode.LastIndexOf('#');
-        return hash >= 0 ? deviceCode[hash..] : "#" + deviceCode;
-    }
 }
 
 public enum PreflightResult
@@ -180,7 +170,6 @@ public sealed class PeerService : IDisposable
         if (peer.DeviceCode != seen.DeviceCode)
         {
             peer.DeviceCode = seen.DeviceCode;
-            peer.DeviceTag = PeerInfo.Tag(seen.DeviceCode);
         }
         if (nameChanged && _joined) Reorder(peer);
     }

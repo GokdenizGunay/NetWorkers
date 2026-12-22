@@ -23,18 +23,15 @@ public enum UpdateCheckResult
 }
 
 /// <summary>
-/// Otomatik güncelleme (NetChat 26 ile aynı yöntem): GitHub'daki son yayını denetler, yeni sürümün .exe'sini indirir, doğrular ve
-/// çalışan exe'nin yerine koyar. Çalışan exe silinemez ama yeniden adlandırılabilir: önce ".old.exe" yapılır, yeni exe aynı ada
-/// taşınır, yeni sürüm "--updated-from" ile başlatılır ve eski exe'yi o siler.
+/// Güncelleme: GitHub'daki son yayını denetler. İndirme, doğrulama ve kurulum NetWorkers hizmetindedir (bkz. NetWorkers.Service):
+/// uygulama hizmete dosya ya da adres veremez, yalnızca "resmi yayını kur" diyebilir.
+/// 1.0.0-1.2.0 sürümleri yayındaki ilk .exe'yi (kurulum dosyasını) indirip kendi yerine koyar; o yolu kurulum programı karşılar.
 /// </summary>
 public sealed class UpdateService
 {
-    private const string DefaultReleaseUrl = "https://api.github.com/repos/GokdenizGunay/NetWorkers/releases/latest";
+    internal const string DefaultReleaseUrl = "https://api.github.com/repos/GokdenizGunay/NetWorkers/releases/latest";
+    internal const string DownloadPrefix = "https://github.com/GokdenizGunay/NetWorkers/releases/download/";
     private const string ProductName = "NetWorkers";
-    private const string OldSuffix = ".old.exe";
-
-    /// <summary>Denetlenen adres; yerel deneme için NETWORKERS_UPDATE_FEED ortam değişkeniyle değiştirilebilir.</summary>
-    private static string LatestReleaseUrl => Environment.GetEnvironmentVariable("NETWORKERS_UPDATE_FEED") ?? DefaultReleaseUrl;
 
     /// <summary>Bu kadar süre hiç veri gelmezse bağlantı kopmuş sayılır (sessizce donan bağlantılar hata vermez).</summary>
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
@@ -44,12 +41,14 @@ public sealed class UpdateService
 
     private static readonly HttpClient Http = CreateClient();
 
-    /// <summary>Yalnızca yayımlanmış tek dosyalık exe güncellenebilir (geliştirme derlemeleri değil).</summary>
-#pragma warning disable IL3000 // Tek dosyalık yayında boş dönmesi tam olarak aranan koşul.
+    /// <summary>Yalnızca Program Files'a kurulu sürüm güncellenebilir (geliştirme derlemeleri değil).</summary>
     public static bool IsSupported =>
-        Environment.ProcessPath is { } path && string.IsNullOrEmpty(typeof(App).Assembly.Location)
-        && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-#pragma warning restore IL3000
+        Environment.ProcessPath is { } path && string.Equals(Path.GetDirectoryName(path), AppPaths.InstallDir, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Denetlenen adres. Deneme için HKLM\SOFTWARE\NetWorkers\UpdateFeed ile değiştirilebilir; orayı yalnızca yöneticiler yazabilir.
+    /// </summary>
+    internal static string? FeedOverride => Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\NetWorkers", "UpdateFeed", null) as string;
 
     /// <summary>Bulunan daha yeni sürüm; yoksa null.</summary>
     public UpdateInfo? Available { get; private set; }
@@ -77,11 +76,7 @@ public sealed class UpdateService
         if (!IsSupported) return UpdateCheckResult.NotSupported;
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            using var response = await Http.GetAsync(LatestReleaseUrl, cts.Token);
-            if (!response.IsSuccessStatusCode) return UpdateCheckResult.Failed;
-            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
-            var result = ParseRelease(doc.RootElement, CurrentVersion, out var update);
+            var (result, update) = await FetchAsync(CancellationToken.None);
             Available = update;
             if (update != null) Log.Info($"Yeni sürüm bulundu: {update.Version}");
             return result;
@@ -92,6 +87,22 @@ public sealed class UpdateService
             return UpdateCheckResult.Failed;
         }
     }
+
+    internal static async Task<(UpdateCheckResult Result, UpdateInfo? Update)> FetchAsync(CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(15));
+        using var response = await Http.GetAsync(FeedOverride ?? DefaultReleaseUrl, cts.Token);
+        if (!response.IsSuccessStatusCode) return (UpdateCheckResult.Failed, null);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
+        var result = ParseRelease(doc.RootElement, CurrentVersion, out var update);
+        return (result, update);
+    }
+
+    /// <summary>Hizmetin kuracağı yayın: özeti olmalı ve dosya bu deponun yayınından gelmeli.</summary>
+    internal static bool IsTrusted(UpdateInfo update, bool feedOverridden) =>
+        update.Sha256 is { Length: 64 } && update.Size is > 0 and < 1L << 30
+        && (feedOverridden || update.DownloadUrl.StartsWith(DownloadPrefix, StringComparison.Ordinal));
 
     /// <summary>GitHub yayın yanıtını yorumlar.</summary>
     internal static UpdateCheckResult ParseRelease(JsonElement root, Version current, out UpdateInfo? update)
@@ -115,13 +126,11 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// Yeni exe'yi geçici klasöre indirir ve doğrular; indirilen dosyanın yolunu döndürür.
+    /// Kurulum dosyasını verilen klasöre indirir ve doğrular; indirilen dosyanın yolunu döndürür.
     /// <see cref="IdleTimeout"/> boyunca veri gelmezse <see cref="TimeoutException"/> fırlatır. Başarısız olursa yarım dosya silinir.
     /// </summary>
-    public async Task<string> DownloadAsync(UpdateInfo update, IProgress<(long Received, long Total)> progress, CancellationToken ct = default)
+    internal static async Task<string> DownloadAsync(UpdateInfo update, string dir, IProgress<(long Received, long Total)> progress, CancellationToken ct = default)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "NetWorkers-update");
-        Directory.CreateDirectory(dir);
         var target = Path.Combine(dir, $"NetWorkers-{update.Version}.exe");
 
         // Her veri parçasında yeniden kurulan "hareketsizlik" zamanlayıcısı.
@@ -143,6 +152,7 @@ public sealed class UpdateService
                     idle.CancelAfter(IdleTimeout);
                     await output.WriteAsync(buffer.AsMemory(0, read), idle.Token);
                     received += read;
+                    if (update.Size > 0 && received > update.Size) throw new InvalidDataException("İndirilen dosya beklenenden büyük.");
                     progress.Report((received, total));
                 }
             }
@@ -189,84 +199,27 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// Yeni exe'yi çalışan exe'nin yerine koyar ve başlatır. Başarılıysa çağıran uygulamayı kapatmalıdır.
-    /// Klasöre yazılamıyorsa (ör. Program Files) hata fırlatır ve hiçbir şeyi değiştirmez.
+    /// Eski taşınabilir sürümden (1.0.0-1.2.0) geçince geride kalan dosyaları siler: eski exe ve onun yerine inmiş kurulum dosyası.
+    /// Komut satırından keyfi bir dosya sildirilemesin diye yalnızca kurulum klasörü dışındaki NetWorkers exe'leri kabul edilir.
     /// </summary>
-    public static void InstallAndStart(string downloaded)
+    public static void RemoveReplaced(IEnumerable<string> files)
     {
-        var current = Environment.ProcessPath ?? throw new InvalidOperationException("Uygulama yolu bulunamadı.");
-        var old = Path.Combine(Path.GetDirectoryName(current)!, Path.GetFileNameWithoutExtension(current) + OldSuffix);
-        if (File.Exists(old)) File.Delete(old);
-
-        File.Move(current, old);
-        try
+        foreach (var file in files)
         {
-            File.Move(downloaded, current);
-        }
-        catch
-        {
-            File.Move(old, current);
-            throw;
-        }
-
-        var start = new ProcessStartInfo(current) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(current)! };
-        start.ArgumentList.Add("--updated-from");
-        start.ArgumentList.Add(Environment.ProcessId.ToString());
-        start.ArgumentList.Add(old);
-        if (AppPaths.Instance != "default")
-        {
-            start.ArgumentList.Add("--instance");
-            start.ArgumentList.Add(AppPaths.Instance);
-        }
-        if (AppPaths.LoggingEnabled) start.ArgumentList.Add("--log");
-        Process.Start(start);
-    }
-
-    /// <summary>
-    /// Güncellemeden sonra yeni sürümde: eski sürüm kapanınca eski exe'yi siler. Silmeden önce okunan eski sürümü döndürür
-    /// (bilinmiyorsa null). Komut satırından keyfi bir dosya sildirilemesin diye yalnızca bu exe'nin yanındaki ".old.exe" kabul edilir.
-    /// </summary>
-    public static Version? FinishUpdate(int oldPid, string oldExe)
-    {
-        try
-        {
-            using var old = Process.GetProcessById(oldPid);
-            old.WaitForExit(15000);
-        }
-        catch (ArgumentException)
-        {
-            // Zaten kapanmış.
-        }
-
-        var current = Environment.ProcessPath ?? "";
-        var expected = Path.Combine(Path.GetDirectoryName(current) ?? "", Path.GetFileNameWithoutExtension(current) + OldSuffix);
-        if (!string.Equals(Path.GetFullPath(oldExe), expected, StringComparison.OrdinalIgnoreCase))
-        {
-            Log.Error("Beklenmeyen eski sürüm yolu yok sayıldı.");
-            return null;
-        }
-
-        Version? previous = null;
-        try
-        {
-            if (File.Exists(oldExe)) previous = ParseTag(FileVersionInfo.GetVersionInfo(oldExe).ProductVersion ?? "");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-        for (var i = 0; i < 20 && File.Exists(oldExe); i++)
-        {
-            try
+            for (var i = 0; i < 40 && File.Exists(file); i++)
             {
-                File.Delete(oldExe);
+                try
+                {
+                    if (!file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || FileVersionInfo.GetVersionInfo(file).ProductName != ProductName) break;
+                    File.Delete(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Kurulum programı kapanmak üzere.
+                    Thread.Sleep(250);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(250);
-            }
+            if (File.Exists(file)) Log.Error("Eski sürüm silinemedi: " + file);
         }
-        if (File.Exists(oldExe)) Log.Error("Eski sürüm silinemedi: " + oldExe);
-        else Log.Info($"Güncelleme tamamlandı: {CurrentVersion}");
-        return previous;
     }
 }

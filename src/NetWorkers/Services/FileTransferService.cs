@@ -72,7 +72,7 @@ public sealed partial class TransferInfo : ObservableObject
 /// </summary>
 public sealed class FileTransferService : IDisposable
 {
-    private sealed record Outgoing(TransferInfo Info, string SourcePath, string RemotePath);
+    private sealed record Outgoing(TransferInfo Info, string SourcePath, string RemotePath, string? Folder);
 
     private sealed class Incoming : IDisposable
     {
@@ -120,6 +120,12 @@ public sealed class FileTransferService : IDisposable
     public void Start() => _thread.Start();
 
     public bool CanSend => _isHost ? _permissions().FilesFromHost : _permissions().FilesFromSupporter;
+    /// <summary>
+    /// Destekçi hedef klasörü yalnızca fareyi de kullanabiliyorsa seçer: o zaman dosyayı zaten istediği yere taşıyabilir. Yalnızca dosya
+    /// izni varken seçebilseydi, Başlangıç klasörü gibi yerlere yazarak bu cihazda program çalıştırabilirdi.
+    /// </summary>
+    private bool FolderAllowed => _isHost && _permissions() is { FilesFromSupporter: true, Mouse: true };
+
     public bool CanReceive => _isHost ? _permissions().FilesFromSupporter : _permissions().FilesFromHost;
 
     /// <summary>Pano gibi küçük bir çerçeveyi sıradaki dosya parçasından önce gönderir.</summary>
@@ -134,7 +140,8 @@ public sealed class FileTransferService : IDisposable
     // ------------------------------------------------------------------ Gönderme
 
     /// <summary>Dosya ve klasörleri gönderim sırasına ekler. Klasörler alt klasörleriyle gider.</summary>
-    public void SendPaths(IEnumerable<string> paths)
+    /// <param name="folder">Destek alan cihazda, <see cref="ListRemoteAsync"/> ile seçilmiş klasör.</param>
+    public void SendPaths(IEnumerable<string> paths, string? folder = null)
     {
         foreach (var path in paths)
         {
@@ -145,11 +152,11 @@ public sealed class FileTransferService : IDisposable
                     var root = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
                     var parent = Path.GetDirectoryName(root) ?? root;
                     foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
-                        Add(file, Path.GetRelativePath(parent, file));
+                        Add(file, Path.GetRelativePath(parent, file), folder);
                 }
                 else if (File.Exists(path))
                 {
-                    Add(path, Path.GetFileName(path));
+                    Add(path, Path.GetFileName(path), folder);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -161,7 +168,7 @@ public sealed class FileTransferService : IDisposable
         _wake.Set();
     }
 
-    private void Add(string source, string relative)
+    private void Add(string source, string relative, string? folder)
     {
         var info = new TransferInfo
         {
@@ -171,7 +178,7 @@ public sealed class FileTransferService : IDisposable
             IsOutgoing = true,
             State = TransferState.Waiting,
         };
-        _queue.Enqueue(new Outgoing(info, source, relative.Replace('\\', '/')));
+        _queue.Enqueue(new Outgoing(info, source, relative.Replace('\\', '/'), folder));
         _active[info.Id] = info;
         TransferAdded?.Invoke(info);
     }
@@ -244,7 +251,7 @@ public sealed class FileTransferService : IDisposable
 
         using (stream)
         {
-            _send(Frame.Encode(new FileOffer { Id = info.Id, Path = item.RemotePath, Size = info.Size }));
+            _send(Frame.Encode(new FileOffer { Id = info.Id, Path = item.RemotePath, Size = info.Size, Folder = item.Folder }));
             info.State = TransferState.Running;
             _chunk[0] = Frame.FileChunk;
             info.Id.TryWriteBytes(_chunk.AsSpan(1, 16));
@@ -333,12 +340,18 @@ public sealed class FileTransferService : IDisposable
             EnqueuePacket(new FileCancel { Id = offer.Id, Reason = CanReceive ? "Geçersiz dosya yolu" : "Karşı taraf dosya kabul etmiyor" });
             return;
         }
+        string? folder = _saveFolder;
+        if (offer.Folder != null && (!FolderAllowed || (folder = TargetFolder(offer.Folder)) == null))
+        {
+            EnqueuePacket(new FileCancel { Id = offer.Id, Reason = "Seçilen klasöre kaydedilemiyor" });
+            return;
+        }
 
         var name = Path.GetFileName(relative);
         var info = new TransferInfo { Id = offer.Id, Name = name, Size = offer.Size, IsOutgoing = false, State = TransferState.Running };
         try
         {
-            var final = UniquePath(Path.Combine(_saveFolder, relative));
+            var final = UniquePath(Path.Combine(folder!, relative));
             Directory.CreateDirectory(Path.GetDirectoryName(final)!);
             var temp = final + ".part";
             var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.Read, 256 * 1024);
@@ -453,12 +466,13 @@ public sealed class FileTransferService : IDisposable
     // ------------------------------------------------------------------ Uzak klasörler
 
     /// <summary>Destek alanın klasörünü listeler (yalnızca destekçi kullanır).</summary>
-    public async Task<ListDirResponse> ListRemoteAsync(string path)
+    /// <param name="foldersOnly">Gönderilecek dosyalara hedef seçmek için.</param>
+    public async Task<ListDirResponse> ListRemoteAsync(string path, bool foldersOnly = false)
     {
         var id = Guid.NewGuid();
         var source = new TaskCompletionSource<ListDirResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_listings) _listings[id] = source;
-        EnqueuePacket(new ListDirRequest { RequestId = id, Path = path });
+        EnqueuePacket(new ListDirRequest { RequestId = id, Path = path, FoldersOnly = foldersOnly });
         var finished = await Task.WhenAny(source.Task, Task.Delay(TimeSpan.FromSeconds(15)));
         lock (_listings) _listings.Remove(id);
         return finished == source.Task ? source.Task.Result : new ListDirResponse { RequestId = id, Path = path, Error = "Karşı taraf yanıt vermedi." };
@@ -488,18 +502,18 @@ public sealed class FileTransferService : IDisposable
 
     private void OnListRequest(ListDirRequest request)
     {
-        var response = new ListDirResponse { RequestId = request.RequestId, Path = request.Path };
-        if (!_isHost || !_permissions().FilesFromHost)
+        var response = new ListDirResponse { RequestId = request.RequestId, Path = request.Path, CanChooseFolder = FolderAllowed };
+        if (!_isHost || !(request.FoldersOnly ? FolderAllowed : _permissions().FilesFromHost))
         {
             response.Error = "Dosyalarınıza erişim izni yok.";
             EnqueuePacket(response);
             return;
         }
-        BrowseChanged?.Invoke("Destekçi dosyalarınıza bakıyor: " + (request.Path.Length == 0 ? "Bu bilgisayar" : request.Path));
+        BrowseChanged?.Invoke((request.FoldersOnly ? "Destekçi hedef klasör seçiyor: " : "Destekçi dosyalarınıza bakıyor: ") + (request.Path.Length == 0 ? "Bu bilgisayar" : request.Path));
         ThreadPool.QueueUserWorkItem(_ => EnqueuePacket(BuildListing(request, response)));
     }
 
-    private static ListDirResponse BuildListing(ListDirRequest request, ListDirResponse response)
+    private ListDirResponse BuildListing(ListDirRequest request, ListDirResponse response)
     {
         try
         {
@@ -524,6 +538,7 @@ public sealed class FileTransferService : IDisposable
             var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
             foreach (var d in directory.EnumerateDirectories("*", options).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Take(5000))
                 response.Entries.Add(new RemoteEntry { Name = d.Name, FullPath = d.FullName, IsDirectory = true });
+            if (request.FoldersOnly) return response;
             foreach (var f in directory.EnumerateFiles("*", options).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).Take(5000))
                 response.Entries.Add(new RemoteEntry { Name = f.Name, FullPath = f.FullName, Size = f.Length });
         }
@@ -562,6 +577,21 @@ public sealed class FileTransferService : IDisposable
             if (ReservedNames.Contains(stem)) return null;
         }
         return Path.Combine(parts);
+    }
+
+    /// <summary>Destekçinin seçtiği klasör: bu cihazda var olan tam bir yol. Ağ ve aygıt yolları kabul edilmez.</summary>
+    internal static string? TargetFolder(string path)
+    {
+        if (path.Length > 1024 || path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal) || !Path.IsPathFullyQualified(path)) return null;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return Directory.Exists(full) ? full : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Mevcut dosyanın üzerine yazmamak için gerekirse "ad (1).uzantı" üretir.</summary>

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Windows.Threading;
 using NetWorkers.Core;
 using NetWorkers.Net;
+using NetWorkers.Secure;
 
 namespace NetWorkers.Session;
 
@@ -30,6 +31,9 @@ public sealed class IncomingRequest
 
     /// <summary>İstek için ayrılan süre; dolunca reddedilmiş sayılır.</summary>
     public TimeSpan Timeout { get; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Onayı NetWorkers hizmetinin penceresi alıyor; uygulama ayrıca sormaz.</summary>
+    public bool AskedByService { get; init; }
 
     /// <summary>Bu cihaz kabul ederse destek alan mı olacak (ekranı paylaşılacak).</summary>
     public bool WillShareMyScreen => Kind == SessionKind.RequestControl;
@@ -72,6 +76,8 @@ public sealed class SessionManager : IDisposable
     private readonly Dispatcher? _dispatcher;
     private readonly string _saveFolder;
     private readonly bool _installGuard;
+    private readonly Func<SecureBroker?>? _broker;
+    private readonly Func<bool> _isDark;
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentDictionary<Guid, PendingLanes> _pending = new();
     private readonly ConcurrentDictionary<string, long> _declinedAt = new();
@@ -100,8 +106,10 @@ public sealed class SessionManager : IDisposable
     }
 
     public SessionManager(Identity identity, Func<string> getName, Func<SupportRole> getRole, Func<VideoQuality> getQuality,
-        Dispatcher? dispatcher, string saveFolder, bool installGuard = true)
+        Dispatcher? dispatcher, string saveFolder, bool installGuard = true, Func<SecureBroker?>? broker = null, Func<bool>? isDark = null)
     {
+        _broker = broker;
+        _isDark = isDark ?? (() => true);
         _identity = identity;
         _getName = getName;
         _getRole = getRole;
@@ -164,13 +172,16 @@ public sealed class SessionManager : IDisposable
         try
         {
             Configure(client);
-            channel = await SecureChannel.EstablishAsync(client, _identity, _getName(), false, null, ct);
+            channel = await SecureChannel.EstablishAsync(client, _identity, _getName(), false, null, ct, _broker?.Invoke());
             client.ReceiveTimeout = (int)LaneTimeout.TotalMilliseconds;
             var open = ReadPacket(channel) as LaneOpen ?? throw new InvalidDataException("Akış tanıtımı bekleniyordu");
+            if (open.Lane != Lane.Control) channel.ReleaseFromBroker();
             if (open.Lane == Lane.Control)
             {
                 var request = ReadPacket(channel) as SessionRequest ?? throw new InvalidDataException("İstek bekleniyordu");
                 client.ReceiveTimeout = 0;
+                // Destekçi biz olacaksak yetkili hiçbir şey yapılmaz; anahtar uygulamada durabilir.
+                if (request.Kind != SessionKind.RequestControl) channel.ReleaseFromBroker();
                 await HandleRequestAsync(channel, open.SessionId, request, ct);
             }
             else
@@ -218,7 +229,7 @@ public sealed class SessionManager : IDisposable
             return;
         }
 
-        var incoming = new IncomingRequest { Kind = request.Kind, Peer = peer };
+        var incoming = new IncomingRequest { Kind = request.Kind, Peer = peer, AskedByService = channel.IsBrokered };
         PendingLanes? lanes = null;
         try
         {
@@ -226,6 +237,7 @@ public sealed class SessionManager : IDisposable
             _ = WatchRequesterAsync(channel, incoming, watch.Token);
             var answered = incoming.Answer;
             IncomingRequested?.Invoke(incoming);
+            if (channel.Broker is { } broker && !answered.IsCompleted) _ = AskServiceAsync(broker, incoming);
 
             var finished = await Task.WhenAny(answered, Task.Delay(incoming.Timeout, ct));
             var accepted = finished == answered && answered.Result;
@@ -258,6 +270,43 @@ public sealed class SessionManager : IDisposable
             _pending.TryRemove(sessionId, out _);
             lock (_gate) _requestOpen = false;
         }
+    }
+
+    private async Task AskServiceAsync(SecureBroker broker, IncomingRequest incoming)
+    {
+        try
+        {
+            if (await broker.RequestConsentAsync(_isDark(), incoming.Withdrawn) != null) incoming.Accept();
+            else incoming.Decline();
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidDataException or InvalidOperationException)
+        {
+            Log.Error("Onay alınamadı", ex);
+            incoming.Decline();
+        }
+    }
+
+    /// <summary>
+    /// "Destek iste": ekranı paylaşacak olan bu cihazdır, onayı istek gönderilmeden alınır. Karşı cihazın kimliği hizmette doğrulanır;
+    /// bilet yalnızca o kimlikle kurulacak bağlantıda geçerlidir.
+    /// </summary>
+    private async Task<byte[]?> ConsentForSupportAsync(IPEndPoint endpoint, string peerId, SecureBroker broker, CancellationToken ct)
+    {
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await client.ConnectAsync(endpoint, timeout.Token);
+        }
+        catch
+        {
+            broker.Dispose();
+            throw;
+        }
+        using var channel = await SecureChannel.EstablishAsync(client, _identity, _getName(), true, peerId, _cts.Token, broker);
+        client.Client.Shutdown(SocketShutdown.Both);
+        return await broker.RequestConsentAsync(_isDark(), ct);
     }
 
     /// <summary>Yanıt beklenirken isteyen vazgeçerse (bağlantıyı kapatırsa) istek penceresi kapanır.</summary>
@@ -296,7 +345,19 @@ public sealed class SessionManager : IDisposable
         await using var cancelled = ct.Register(() => control?.Dispose());
         try
         {
-            control = await OpenLaneAsync(endpoint, peerId, sessionId, Lane.Control, ct);
+            var broker = kind == SessionKind.RequestSupport ? _broker?.Invoke() : null;
+            if (broker != null)
+            {
+                var ticket = await ConsentForSupportAsync(endpoint, peerId, broker, ct);
+                if (ticket == null) return new RequestOutcome(RequestStatus.Cancelled);
+                broker = _broker!() ?? throw new IOException("NetWorkers hizmetine ulaşılamadı");
+                control = await OpenLaneAsync(endpoint, peerId, sessionId, Lane.Control, ct, broker);
+                broker.UseConsent(ticket);
+            }
+            else
+            {
+                control = await OpenLaneAsync(endpoint, peerId, sessionId, Lane.Control, ct);
+            }
             control.Send(Frame.Encode(new SessionRequest { Kind = kind, Role = _getRole() }));
 
             // Karşı cihaz kapanır ya da ağdan düşerse sonsuza dek beklenmesin (kullanıcı süresi 30 sn).
@@ -332,7 +393,7 @@ public sealed class SessionManager : IDisposable
         }
     }
 
-    private async Task<SecureChannel> OpenLaneAsync(IPEndPoint endpoint, string peerId, Guid sessionId, Lane lane, CancellationToken ct)
+    private async Task<SecureChannel> OpenLaneAsync(IPEndPoint endpoint, string peerId, Guid sessionId, Lane lane, CancellationToken ct, SecureBroker? broker = null)
     {
         var client = new TcpClient(AddressFamily.InterNetwork);
         try
@@ -341,13 +402,14 @@ public sealed class SessionManager : IDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             await client.ConnectAsync(endpoint, timeout.Token);
-            var channel = await SecureChannel.EstablishAsync(client, _identity, _getName(), true, peerId, _cts.Token);
+            var channel = await SecureChannel.EstablishAsync(client, _identity, _getName(), true, peerId, _cts.Token, broker);
             channel.Send(Frame.Encode(new LaneOpen { SessionId = sessionId, Lane = lane }));
             return channel;
         }
         catch
         {
             client.Dispose();
+            broker?.Dispose();
             throw;
         }
     }
@@ -368,8 +430,22 @@ public sealed class SessionManager : IDisposable
         {
         }
 
+        HelperLink? helper = null;
+        if (isHost && lanes.Control.IsBrokered)
+        {
+            try
+            {
+                helper = lanes.Control.StartHelper(Input.LocalInputArbiter.DefaultHoldMs);
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Log.Error("Yardımcı başlatılamadı; oturum güvenli masaüstü olmadan sürüyor", ex);
+                lanes.Control.ReleaseFromBroker();
+            }
+        }
+
         RemoteSession session = isHost
-            ? new HostSession(id, peer, lanes, _saveFolder, new SessionPermissions(), _getQuality(), _installGuard)
+            ? new HostSession(id, peer, lanes, _saveFolder, new SessionPermissions(), _getQuality(), _installGuard, helper)
             : new ViewerSession(id, peer, lanes, _saveFolder);
 
         lock (_gate)

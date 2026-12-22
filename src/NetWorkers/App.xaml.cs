@@ -40,45 +40,40 @@ public partial class App : Application
 
         string? instance = null;
         var minimized = false;
-        (int Pid, string Exe)? updatedFrom = null;
+        (int Pid, string Outcome, string Version, string[] Files)? afterSetup = null;
         for (var i = 0; i < e.Args.Length; i++)
         {
             if (e.Args[i] == "--instance" && i + 1 < e.Args.Length) instance = e.Args[++i];
-            else if (e.Args[i] == "--updated-from" && i + 2 < e.Args.Length && int.TryParse(e.Args[i + 1], out var oldPid))
+            else if (e.Args[i] == "--after-setup" && i + 3 < e.Args.Length && int.TryParse(e.Args[i + 1], out var setupPid))
             {
-                updatedFrom = (oldPid, e.Args[i + 2]);
-                i += 2;
+                afterSetup = (setupPid, e.Args[i + 2], e.Args[i + 3], e.Args[(i + 4)..]);
+                break;
             }
             else if (e.Args[i] == "--minimized") minimized = true;
             else if (e.Args[i] == "--log") AppPaths.LoggingEnabled = true;
         }
+
+        if (e.Args is ["--self-test"])
+        {
+            RunSelfTest();
+            return;
+        }
+        if (e.Args is ["--setup", ..])
+        {
+            ThemeService.Apply(AppThemeMode.System);
+            new SetupWindow(e.Args[1..]).Show();
+            return;
+        }
+
         AppPaths.Initialize(instance);
         var mutexName = $@"Local\{AppPaths.AppId}-{AppPaths.Instance}";
-
-        // Her açılışta yönetici olarak: yönetici pencereleri de kullanılabilsin. Çalışan bir örnek varsa boşuna UAC sorulmaz.
-        if (!Elevation.IsElevated && !e.Args.Contains(Elevation.TriedArgument) && !e.Args.Contains(Elevation.SkipArgument))
-        {
-            if (updatedFrom == null && SingleInstance.IsRunning(mutexName))
+        // Yerine geçilen taşınabilir sürümün dosyaları, kurulum programı kapanınca silinir.
+        if (afterSetup is { Files.Length: > 0 } replaced)
+            Task.Run(() =>
             {
-                InstancePipe.Send("");
-                Shutdown();
-                return;
-            }
-            if (Elevation.TryRelaunch(e.Args))
-            {
-                Shutdown();
-                return;
-            }
-        }
-
-        // Güncellemeden sonra: eski sürüm kapanıp tek örnek kilidini bırakana kadar bekle, eski exe'yi sil.
-        Version? updatedFromVersion = null;
-        var justUpdated = false;
-        if (updatedFrom is { } old)
-        {
-            updatedFromVersion = UpdateService.FinishUpdate(old.Pid, old.Exe);
-            justUpdated = true;
-        }
+                WaitForExit(replaced.Pid);
+                UpdateService.RemoveReplaced(replaced.Files);
+            });
 
         // Tek örnek: ikinci kez açılırsa çalışan örneğin penceresi öne gelir.
         var isFirst = false;
@@ -123,7 +118,7 @@ public partial class App : Application
         _window = new MainWindow();
         MainWindow = _window;
         // Windows ile başlatıldıysa ve ad biliniyorsa doğrudan arka planda ağa katılır; böylece gelen istekler alınabilir.
-        if (minimized && !justUpdated && !string.IsNullOrWhiteSpace(Settings.DisplayName))
+        if (minimized && !string.IsNullOrWhiteSpace(Settings.DisplayName))
         {
             _ = SignInInBackgroundAsync();
             _ = CheckForUpdatesAsync();
@@ -131,8 +126,39 @@ public partial class App : Application
         }
         _window.Show();
         _window.ShowLogin(null);
-        if (justUpdated) _window.ShowUpdatedNotice(updatedFromVersion);
+        if (afterSetup is { } setup) _window.ShowSetupOutcome(setup.Outcome, setup.Version);
         _ = CheckForUpdatesAsync();
+    }
+
+    private static void WaitForExit(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            process.WaitForExit(20_000);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            // Zaten kapanmış.
+        }
+    }
+
+    /// <summary>Kurulum programı yeni sürümü yerine koyduktan sonra çalıştırır: arayüz bu bilgisayarda açılabiliyor mu.</summary>
+    private void RunSelfTest()
+    {
+        Log.Disabled = true;
+        try
+        {
+            Settings = new AppSettings();
+            ThemeService.Apply(AppThemeMode.Dark);
+            _ = new MainWindow();
+            Environment.Exit(0);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Environment.Exit(1);
+        }
     }
 
     // ------------------------------------------------------------------ Güncelleme
@@ -199,7 +225,8 @@ public partial class App : Application
     public async Task<PreflightResult> BeginSessionAsync()
     {
         EndServices();
-        var sessions = new SessionManager(Identity, () => Settings.DisplayName, () => Settings.Role, () => Settings.Quality, Dispatcher, AppPaths.ReceivedFilesDir);
+        var sessions = new SessionManager(Identity, () => Settings.DisplayName, () => Settings.Role, () => Settings.Quality, Dispatcher, AppPaths.DownloadsDir,
+            broker: Secure.SecureBroker.TryConnect, isDark: () => ThemeService.IsDark);
         sessions.Start();
         var peers = new PeerService(Identity, Settings, Dispatcher, () => sessions.Port);
         peers.DuplicateDetected += () => EndSignIn("Bu kimlik ağda başka bir örnekte zaten açık. Aynı kimlik aynı anda yalnızca bir yerde kullanılabilir.");
@@ -281,6 +308,8 @@ public partial class App : Application
             request.Decline();
             return;
         }
+        // Onayı hizmetin penceresi alıyor.
+        if (request.AskedByService) return;
         _requestWindow?.Close();
         _requestWindow = new IncomingRequestWindow(request);
         _requestWindow.Closed += (_, _) => _requestWindow = null;

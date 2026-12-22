@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using NetWorkers.Core;
+using NetWorkers.Secure;
 using NetWorkers.Session;
 
 namespace NetWorkers.Media;
@@ -17,6 +18,7 @@ public sealed unsafe class ScreenStreamer : IDisposable
     private readonly Action<Packet> _sendPacket;
     private readonly Action<int, int, bool> _sendCursor;
     private readonly Action<CursorImage> _sendCursorShape;
+    private readonly HelperLink? _helper;
     private readonly Thread _thread;
     private readonly Thread _cursorThread;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -46,14 +48,21 @@ public sealed unsafe class ScreenStreamer : IDisposable
     public MonitorInfo? CurrentMonitor => _currentMonitor;
 
     public ScreenStreamer(VideoQuality quality, Func<SessionPermissions> permissions, Action<ReadOnlyMemory<byte>> sendVideo,
-        Action<Packet> sendPacket, Action<int, int, bool> sendCursor, Action<CursorImage> sendCursorShape)
+        Action<Packet> sendPacket, Action<int, int, bool> sendCursor, Action<CursorImage> sendCursorShape, HelperLink? helper = null)
     {
+        _helper = helper;
         _quality = quality;
         _permissions = permissions;
         _sendVideo = sendVideo;
         _sendPacket = sendPacket;
         _sendCursor = sendCursor;
         _sendCursorShape = sendCursorShape;
+        if (helper != null)
+        {
+            helper.DesktopChanged += () => _reinit = true;
+            helper.CursorMoved += OnSecureCursor;
+            helper.CursorChanged += sendCursorShape;
+        }
         _thread = new Thread(Run) { IsBackground = true, Name = "ScreenStreamer", Priority = ThreadPriority.AboveNormal };
         _cursorThread = new Thread(CursorLoop) { IsBackground = true, Name = "CursorTracker" };
         _monitors = Monitors.List();
@@ -131,7 +140,7 @@ public sealed unsafe class ScreenStreamer : IDisposable
         var monitor = _monitors.ElementAtOrDefault(_monitorIndex);
         if (monitor == null) throw new InvalidOperationException("Ekran bulunamadı");
 
-        _capture = ScreenCaptureFactory.Create(monitor);
+        _capture = _helper is { Desktop: DesktopState.Secure } helper ? new HelperCapture(helper, monitor) : ScreenCaptureFactory.Create(monitor);
         _halved = _quality == VideoQuality.Smooth && _capture.Width > 1920;
         _videoWidth = (_halved ? _capture.Width / 2 : _capture.Width) & ~1;
         _videoHeight = (_halved ? _capture.Height / 2 : _capture.Height) & ~1;
@@ -191,7 +200,14 @@ public sealed unsafe class ScreenStreamer : IDisposable
             {
                 if (!_permissions().Screen)
                 {
-                    Report("Ekran paylaşımı destek alan tarafından duraklatıldı.");
+                    Report("Destek alan ekran paylaşımını kapattı.");
+                    Thread.Sleep(100);
+                    continue;
+                }
+                if (_helper is { Desktop: DesktopState.SecureBlocked })
+                {
+                    DisposeCapture();
+                    Report("Destek alan bu ekranı paylaşmıyor.");
                     Thread.Sleep(100);
                     continue;
                 }
@@ -214,6 +230,8 @@ public sealed unsafe class ScreenStreamer : IDisposable
                 if (result == CaptureResult.Lost)
                 {
                     DisposeCapture();
+                    // Masaüstü değişirken yardımcının bildirimi gelene kadar boşuna yeniden kurulmasın.
+                    if (_helper != null) Thread.Sleep(30);
                     continue;
                 }
 
@@ -266,7 +284,7 @@ public sealed unsafe class ScreenStreamer : IDisposable
                 Log.Info("Ekran yakalama hatası: " + ex.Message);
                 DisposeMedia();
                 if (failures == 2 && _encoderTier < 2 && ex is not InvalidOperationException) _encoderTier++;
-                if (failures > 3) Report("Ekran şu anda yakalanamıyor (kilit ekranı ya da yönetici onayı penceresi açık olabilir).");
+                if (failures > 3) Report("Ekran şu anda görüntülenemiyor.");
                 Thread.Sleep(Math.Min(250 * failures, 1000));
             }
         }
@@ -307,6 +325,13 @@ public sealed unsafe class ScreenStreamer : IDisposable
         _sendVideo(_frameBuffer.AsMemory(0, total));
     }
 
+    private void OnSecureCursor(int x, int y, bool visible)
+    {
+        if (_stop || !_permissions().Screen || _currentMonitor is not { } monitor) return;
+        var (rx, ry) = (x - monitor.X, y - monitor.Y);
+        _sendCursor(rx, ry, visible && rx >= 0 && ry >= 0 && rx < monitor.Width && ry < monitor.Height);
+    }
+
     private void CursorLoop()
     {
         var tracker = new CursorTracker();
@@ -318,6 +343,13 @@ public sealed unsafe class ScreenStreamer : IDisposable
             {
                 Thread.Sleep(15);
                 if (!_permissions().Screen) continue;
+                if (_helper is { } helper && helper.Desktop != DesktopState.Normal)
+                {
+                    // Masaüstüne dönünce şekil ve konum yeniden gönderilir.
+                    tracker = new CursorTracker();
+                    lastX = int.MinValue;
+                    continue;
+                }
                 var monitor = _currentMonitor;
                 if (monitor == null || !tracker.Poll(out var x, out var y, out var visible, out var shape)) continue;
                 if (shape != null) _sendCursorShape(shape);

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Kaldırmada açık NetWorkers pencereleri kapatılır (güncellemede değil: yeni sürüm açılışta devralır).
+if [ "$1" = "remove" ]; then
+    pkill -x NetWorkers.Pard >/dev/null 2>&1 || pkill -f /usr/lib/networkers/NetWorkers.Pardus >/dev/null 2>&1 || true
+fi
+exit 0

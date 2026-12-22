@@ -190,6 +190,13 @@ public sealed class ViewerSession : RemoteSession
         EnqueueControl(frame);
     }
 
+    /// <summary>Karşıda Ctrl+Alt+Del ekranını açar.</summary>
+    public void SendSecureAttention()
+    {
+        if (Closing || !CurrentPermissions.Keyboard || !CurrentPermissions.SecureDesktop) return;
+        EnqueueControl([Frame.SecureAttention]);
+    }
+
     public void SendKey(int scan, bool extended, int vk, bool up)
     {
         if (Closing || !CurrentPermissions.Keyboard) return;

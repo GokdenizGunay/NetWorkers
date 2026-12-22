@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using NetWorkers.Core;
+using NetWorkers.Secure;
 
 namespace NetWorkers.Net;
 
@@ -42,17 +43,17 @@ public sealed class SecureChannel : IDisposable
     private readonly TcpClient _client;
     private readonly NetworkStream _stream;
     private readonly AesGcm _sendAes;
-    private readonly AesGcm _recvAes;
     private readonly object _sendLock = new();
-    private readonly byte[] _readHeader = new byte[4];
     private readonly byte[] _sendNonce = new byte[12];
-    private readonly byte[] _recvNonce = new byte[12];
     private byte[] _sendBuffer = new byte[64 * 1024];
-    private byte[] _cipherBuffer = new byte[64 * 1024];
-    private byte[] _plainBuffer = new byte[64 * 1024];
+    private byte[] _rawBuffer = new byte[64 * 1024];
     private ulong _sendCounter;
-    private ulong _recvCounter;
     private volatile bool _disposed;
+
+    // Üçünden biri doludur: çözme uygulamada, hizmette ya da (onaylı oturum sürerken) yardımcıda yapılır.
+    private FrameOpener? _opener;
+    private SecureBroker? _broker;
+    private HelperLink? _helper;
 
     public string PeerId { get; }
     public HelloInfo PeerHello { get; }
@@ -62,88 +63,89 @@ public sealed class SecureChannel : IDisposable
     /// <summary>Soket ayarları için (görüntü akışında küçük gönderim tamponu).</summary>
     public Socket Socket => _client.Client;
 
+    /// <summary>Alma anahtarı bu süreçte değil, NetWorkers hizmetinde.</summary>
+    public bool IsBrokered => _broker != null;
+
+    internal SecureBroker? Broker => _broker;
+
     /// <summary>
     /// Bu bağlantıya özgü kısa kod: iki tarafın ekranında aynı görünür. Sözlü karşılaştırılırsa araya giren biri
     /// olmadığı doğrulanır.
     /// </summary>
     public string SessionCode { get; }
 
-    private SecureChannel(TcpClient client, byte[] sendKey, byte[] recvKey, string peerId, HelloInfo hello, bool initiator, string code)
+    private SecureChannel(TcpClient client, byte[] sendKey, string peerId, HelloInfo hello, bool initiator, string code, FrameOpener? opener, SecureBroker? broker)
     {
         _client = client;
         _stream = client.GetStream();
         _sendAes = new AesGcm(sendKey, TagSize);
-        _recvAes = new AesGcm(recvKey, TagSize);
+        _opener = opener;
+        _broker = broker;
         PeerId = peerId;
         PeerHello = hello;
         IsInitiator = initiator;
         SessionCode = code;
         RemoteAddress = ((System.Net.IPEndPoint)client.Client.RemoteEndPoint!).Address;
         CryptographicOperations.ZeroMemory(sendKey);
-        CryptographicOperations.ZeroMemory(recvKey);
     }
 
+    /// <param name="broker">
+    /// Verilirse el sıkışmayı NetWorkers hizmeti yapar ve karşıdan gelen çerçevelerin anahtarı hizmette kalır. Kanal, broker'ın sahibi olur.
+    /// </param>
     public static async Task<SecureChannel> EstablishAsync(
-        TcpClient client, Identity me, string myName, bool initiator, string? expectedPeerId, CancellationToken ct)
+        TcpClient client, Identity me, string myName, bool initiator, string? expectedPeerId, CancellationToken ct, SecureBroker? broker = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var token = timeout.Token;
         var stream = client.GetStream();
-
-        using var eph = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        var myHello = new HelloInfo
+        try
         {
-            Pub = Convert.ToBase64String(me.PublicKey),
-            Eph = Convert.ToBase64String(eph.ExportSubjectPublicKeyInfo()),
-            Nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-            Name = myName,
-            Device = DeviceCode.Current,
-        };
-        var myHelloBytes = JsonSerializer.SerializeToUtf8Bytes(myHello);
+            if (broker != null)
+            {
+                await WriteRawAsync(stream, broker.StartHandshake(me.PublicKey, myName, DeviceCode.Current, initiator, expectedPeerId), token);
+                var toSign = broker.PeerHello(await ReadRawAsync(stream, HandshakeState.MaxHello, token));
+                await WriteRawAsync(stream, me.SigningKey.SignData(toSign, HashAlgorithmName.SHA256), token);
+                var ready = broker.PeerSignature(await ReadRawAsync(stream, HandshakeState.MaxSignature, token));
+                return new SecureChannel(client, ready.SendKey, ready.PeerId, ready.PeerHello, initiator, ready.SessionCode, null, broker);
+            }
 
-        await WriteRawAsync(stream, myHelloBytes, token);
-        var peerHelloBytes = await ReadRawAsync(stream, 8192, token);
-        var peerHello = JsonSerializer.Deserialize<HelloInfo>(peerHelloBytes)
-                        ?? throw new InvalidDataException("Geçersiz hello");
-        if (peerHello.Proto != ProtocolName)
-            throw new InvalidDataException($"Desteklenmeyen protokol: {peerHello.Proto}");
-
-        var peerPub = Convert.FromBase64String(peerHello.Pub);
-        var peerId = Identity.IdFromPublicKey(peerPub);
-        if (peerId == me.Id) throw new InvalidDataException("Kendine bağlantı");
-        if (expectedPeerId != null && peerId != expectedPeerId)
-            throw new CryptographicException("Karşı tarafın kimliği beklenenle eşleşmiyor");
-
-        var transcript = SHA256.HashData(initiator
-            ? Concat(myHelloBytes, peerHelloBytes)
-            : Concat(peerHelloBytes, myHelloBytes));
-
-        // Kimlik doğrulama: transcript + rol baytı imzalanır.
-        var mySig = me.SigningKey.SignData(Concat(transcript, [initiator ? (byte)1 : (byte)2]), HashAlgorithmName.SHA256);
-        await WriteRawAsync(stream, mySig, token);
-        var peerSig = await ReadRawAsync(stream, 256, token);
-
-        using (var peerKey = ECDsa.Create())
-        {
-            peerKey.ImportSubjectPublicKeyInfo(peerPub, out _);
-            if (!peerKey.VerifyData(Concat(transcript, [initiator ? (byte)2 : (byte)1]), peerSig, HashAlgorithmName.SHA256))
-                throw new CryptographicException("El sıkışma imzası doğrulanamadı");
+            using var state = new HandshakeState(me.PublicKey, myName, DeviceCode.Current, initiator);
+            await WriteRawAsync(stream, state.Hello, token);
+            var signed = state.AcceptPeer(await ReadRawAsync(stream, HandshakeState.MaxHello, token), expectedPeerId);
+            await WriteRawAsync(stream, me.SigningKey.SignData(signed, HashAlgorithmName.SHA256), token);
+            var result = state.Finish(await ReadRawAsync(stream, HandshakeState.MaxSignature, token));
+            var opener = new FrameOpener(result.ReceiveKey);
+            CryptographicOperations.ZeroMemory(result.ReceiveKey);
+            return new SecureChannel(client, result.SendKey, result.PeerId, result.PeerHello, initiator, result.SessionCode, opener, null);
         }
+        catch
+        {
+            broker?.Dispose();
+            throw;
+        }
+    }
 
-        using var peerEph = ECDiffieHellman.Create();
-        peerEph.ImportSubjectPublicKeyInfo(Convert.FromBase64String(peerHello.Eph), out _);
-        var shared = eph.DeriveRawSecretAgreement(peerEph.PublicKey);
-        var i2r = HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, 32, transcript, "NetWorkers i2r"u8.ToArray());
-        var r2i = HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, 32, transcript, "NetWorkers r2i"u8.ToArray());
-        CryptographicOperations.ZeroMemory(shared);
+    /// <summary>
+    /// Alma anahtarını hizmetten bu sürece alır (dosya, ses, görüntü akışları ve destekçi tarafı için). Hizmet bu kanaldan artık giriş
+    /// kabul etmez; anahtarı eline geçiren bir program yetki kazanamaz.
+    /// </summary>
+    public void ReleaseFromBroker()
+    {
+        if (_broker is not { } broker) return;
+        _opener = broker.Release();
+        _broker = null;
+        broker.Dispose();
+    }
 
-        var codeValue = BinaryPrimitives.ReadUInt32BigEndian(transcript) % 100_000_000;
-        var code = $"{codeValue / 10000:0000} {codeValue % 10000:0000}";
-
-        return initiator
-            ? new SecureChannel(client, i2r, r2i, peerId, peerHello, true, code)
-            : new SecureChannel(client, r2i, i2r, peerId, peerHello, false, code);
+    /// <summary>Onaylanmış oturumda gelen çerçeveleri ekran ve giriş yardımcısına bağlar.</summary>
+    public HelperLink StartHelper(int handoverMs)
+    {
+        var broker = _broker ?? throw new InvalidOperationException("Hizmet bağlı değil");
+        var link = broker.StartHelper(handoverMs);
+        _helper = link;
+        link.Attach(ReadRawFrame);
+        return link;
     }
 
     /// <summary>Çerçeveyi şifreleyip gönderir. Ağ yavaşsa gönderen iş parçacığı burada bekler (görüntüde doğal kare atlama sağlar).</summary>
@@ -172,34 +174,34 @@ public sealed class SecureChannel : IDisposable
     /// </summary>
     public ArraySegment<byte>? Receive()
     {
+        if (_helper is { } helper) return helper.NextFrame();
+        if (ReadRawFrame() is not { } raw) return null;
+        return _broker is { } broker ? broker.Open(raw) : _opener!.Open(raw);
+    }
+
+    /// <summary>Şifreli çerçeveyi başlığıyla birlikte okur.</summary>
+    private ArraySegment<byte>? ReadRawFrame()
+    {
         try
         {
-            _stream.ReadExactly(_readHeader);
+            _stream.ReadExactly(_rawBuffer, 0, 4);
         }
         catch (EndOfStreamException)
         {
             return null;
         }
 
-        var len = BinaryPrimitives.ReadInt32BigEndian(_readHeader);
-        if (len < TagSize || len > MaxFrame) throw new InvalidDataException($"Geçersiz çerçeve uzunluğu: {len}");
-        if (_cipherBuffer.Length < len) _cipherBuffer = new byte[Math.Max(len, _cipherBuffer.Length * 2)];
-        if (_plainBuffer.Length < len) _plainBuffer = new byte[Math.Max(len, _plainBuffer.Length * 2)];
-        _stream.ReadExactly(_cipherBuffer, 0, len);
-
-        var plainLength = len - TagSize;
-        BinaryPrimitives.WriteUInt64BigEndian(_recvNonce.AsSpan(4), _recvCounter++);
-        _recvAes.Decrypt(_recvNonce, _cipherBuffer.AsSpan(0, plainLength), _cipherBuffer.AsSpan(plainLength, TagSize),
-            _plainBuffer.AsSpan(0, plainLength), _readHeader);
-        return new ArraySegment<byte>(_plainBuffer, 0, plainLength);
-    }
-
-    private static byte[] Concat(byte[] a, byte[] b)
-    {
-        var r = new byte[a.Length + b.Length];
-        a.CopyTo(r, 0);
-        b.CopyTo(r, a.Length);
-        return r;
+        var len = BinaryPrimitives.ReadInt32BigEndian(_rawBuffer);
+        var max = _broker != null ? PipeWire.MaxSealedFrame : MaxFrame;
+        if (len < TagSize || len > max) throw new InvalidDataException($"Geçersiz çerçeve uzunluğu: {len}");
+        if (_rawBuffer.Length < len + 4)
+        {
+            var larger = new byte[Math.Max(len + 4, _rawBuffer.Length * 2)];
+            _rawBuffer.AsSpan(0, 4).CopyTo(larger);
+            _rawBuffer = larger;
+        }
+        _stream.ReadExactly(_rawBuffer, 4, len);
+        return new ArraySegment<byte>(_rawBuffer, 0, len + 4);
     }
 
     private static async Task WriteRawAsync(Stream stream, byte[] data, CancellationToken ct)
@@ -231,6 +233,8 @@ public sealed class SecureChannel : IDisposable
         {
             _sendAes.Dispose();
         }
+        _helper?.Dispose();
+        _broker?.Dispose();
     }
 
     public override string ToString() => $"{PeerHello.Name} ({PeerId[..8]}) @ {RemoteAddress}";

@@ -70,15 +70,53 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Ses kaynakları: kutu ile yazı aynı hizada, ilk kutu satır başlığının altında -->
+        <Style x:Key="SourceBox" TargetType="CheckBox">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent" Height="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="4" BorderThickness="1" VerticalAlignment="Center"
+                                    Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}">
+                                <Path x:Name="Mark" Data="M 3.5,8 L 6.7,11.2 L 12.5,5" Stroke="White" StrokeThickness="1.6" StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#0F6CBD" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#0F6CBD" />
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <!-- Kenar boşluğu askıda görünüm ve gölge içindir; saydam olduğu için tıklamalar alttaki pencereye geçer. -->
     <StackPanel>
-        <Border x:Name="BarRoot" Margin="14,10,14,14" CornerRadius="10" BorderThickness="1" Width="470"
+        <Grid>
+        <!-- Gölge ve ışıma ayrı bir katmandadır ve panelin içine denk gelen bölümü kırpılır (ShapeGlow): saydam zeminden içeri sızmaz. -->
+        <Grid x:Name="GlowLayer" IsHitTestVisible="False">
+            <Border Margin="18,14,18,18" CornerRadius="10" Width="470" Background="Black">
+                <Border.Effect>
+                    <!-- Kontrol destekçideyken mavi dış ışımaya döner (UpdateStatusDot). -->
+                    <DropShadowEffect x:Name="BarGlow" BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.35" />
+                </Border.Effect>
+            </Border>
+        </Grid>
+        <Border x:Name="BarRoot" Margin="18,14,18,18" CornerRadius="10" BorderThickness="1" Width="470" SizeChanged="OnBarSizeChanged"
                 BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.35" />
-            </Border.Effect>
             <StackPanel>
                 <Grid x:Name="DragArea" Margin="12,8" Background="Transparent" MouseLeftButtonDown="OnDragStart" Cursor="SizeAll">
                     <Grid.ColumnDefinitions>
@@ -88,8 +126,8 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#1E8FFF" VerticalAlignment="Center"
-                             ToolTip="Mavi: kontrol destekçide. Açık gri: kontrol sizde." />
+                    <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#2ECC71" VerticalAlignment="Center"
+                             ToolTip="Yeşil: kontrol destekçide. Açık gri: kontrol sizde." />
                     <TextBlock x:Name="PeerText" Grid.Column="1" Margin="8,0,8,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <v:ChatButton x:Name="ChatToggle" Grid.Column="2" Margin="0,0,6,0" />
@@ -134,6 +172,18 @@
                                 <ui:SymbolIcon Symbol="CursorClick20" Style="{StaticResource RowIcon}" />
                                 <TextBlock Grid.Column="1" Text="Fare erişimi" Style="{StaticResource RowTitle}" />
                                 <ui:ToggleSwitch x:Name="MouseSwitch" Grid.Column="2" AutomationProperties.Name="Fare erişimi" IsChecked="True" Click="OnChanged" />
+                            </Grid>
+                            <Border Style="{StaticResource Line}" />
+                            <Grid x:Name="SecureRow" Style="{StaticResource Row}" ToolTipService.ShowOnDisabled="True"
+                                  ToolTip="Kapalıyken destekçi, yönetici onayı ve kilit ekranını kullanamaz.">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="Shield20" Style="{StaticResource RowIcon}" />
+                                <TextBlock Grid.Column="1" Text="Güvenli Masaüstüne Erişim" Style="{StaticResource RowTitle}" />
+                                <ui:ToggleSwitch x:Name="SecureSwitch" Grid.Column="2" AutomationProperties.Name="Güvenli Masaüstüne Erişim" IsChecked="True" Click="OnSecureClicked" />
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -197,10 +247,10 @@
                                 </Border>
                                 <ui:ToggleSwitch x:Name="AudioSwitch" Grid.Column="3" AutomationProperties.Name="Ses aktarımı" IsChecked="True" Click="OnChanged" />
                             </Grid>
-                            <WrapPanel x:Name="AudioSources" Margin="38,0,10,6">
-                                <CheckBox x:Name="SystemAudioBox" Content="Bilgisayar sesi" IsChecked="True" MinWidth="0" Margin="0,0,16,0" FontSize="12.5" Click="OnChanged" />
-                                <CheckBox x:Name="MicBox" Content="Mikrofonum" MinWidth="0" FontSize="12.5" Click="OnChanged" />
-                            </WrapPanel>
+                            <StackPanel x:Name="AudioSources" Orientation="Horizontal" Margin="38,0,10,8">
+                                <CheckBox x:Name="SystemAudioBox" Content="Bilgisayar sesi" IsChecked="True" Style="{StaticResource SourceBox}" Margin="0,0,20,0" Click="OnChanged" />
+                                <CheckBox x:Name="MicBox" Content="Mikrofonum" Style="{StaticResource SourceBox}" Click="OnChanged" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -224,25 +274,33 @@
                     </Border>
 
                     <!-- Dosyalar -->
-                    <DockPanel>
-                        <ui:Button DockPanel.Dock="Right" Content="Alınan dosyalar" Appearance="Transparent" Padding="8,4" FontSize="12.5" Click="OnOpenFolderClicked" />
-                        <ui:Button x:Name="SendButton" Content="Dosya gönder" Padding="10,4" FontSize="12.5" HorizontalAlignment="Left"
-                                   Icon="{ui:SymbolIcon DocumentArrowUp20}" Click="OnSendFileClicked" />
-                    </DockPanel>
+                    <ui:Button x:Name="SendButton" Content="Dosya gönder" Padding="10,4" FontSize="12.5" HorizontalAlignment="Left"
+                               Icon="{ui:SymbolIcon DocumentArrowUp20}" Click="OnSendFileClicked" />
+                    <ScrollViewer x:Name="SentScroll" MaxHeight="96" Margin="2,8,0,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <v:TransfersView x:Name="Sent" />
+                    </ScrollViewer>
                     <TextBlock x:Name="ActivityText" FontSize="12" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <ScrollViewer x:Name="TransfersScroll" MaxHeight="150" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                        <v:TransfersView x:Name="Transfers" />
-                    </ScrollViewer>
+                    <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                        <StackPanel Margin="12,8,6,8">
+                            <TextBlock Text="Alınan dosyalar" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="NoReceivedText" Text="Henüz dosya yok" FontSize="12" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <ScrollViewer x:Name="ReceivedScroll" Height="112" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                <v:TransfersView x:Name="Received" Margin="0,0,14,0" />
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
 
                     <TextBlock x:Name="CodeText" FontSize="11.5" Margin="2,8,0,0" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 </StackPanel>
             </StackPanel>
         </Border>
+        </Grid>
 
         <!-- Destekçi dosyalara bakarken görünür -->
-        <Border x:Name="Notice" Margin="14,-6,14,14" Width="470" Padding="14,8,8,8" CornerRadius="10" BorderThickness="1" Visibility="Collapsed"
+        <Border x:Name="Notice" Margin="18,-10,18,18" Width="470" Padding="14,8,8,8" CornerRadius="10" BorderThickness="1" Visibility="Collapsed"
                 BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.35" />

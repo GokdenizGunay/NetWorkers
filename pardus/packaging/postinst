@@ -1,0 +1,61 @@
+#!/bin/sh
+set -e
+
+APP=networkers
+SRC=/usr/share/applications/$APP.desktop
+
+for_each_session() {
+    # Oturumu açık kullanıcıların oturum ortamında komut çalıştırır.
+    for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+        [ "$uid" -ge 1000 ] 2>/dev/null || continue
+        user=$(getent passwd "$uid" | cut -d: -f1)
+        home=$(getent passwd "$uid" | cut -d: -f6)
+        [ -n "$user" ] && [ -S "/run/user/$uid/bus" ] || continue
+        runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+            "$@" >/dev/null 2>&1 || true
+    done
+}
+
+add_desktop_shortcuts() {
+    # Tüm kullanıcıların (öğretmen, öğrenci hesapları dahil) masaüstüne kısayol ekler.
+    getent passwd | while IFS=: read -r user _ uid gid _ home _; do
+        [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -lt 60000 ] && [ -d "$home" ] || continue
+        desk=$(runuser -u "$user" -- env HOME="$home" xdg-user-dir DESKTOP 2>/dev/null || true)
+        [ -n "$desk" ] && [ "$desk" != "$home" ] && [ -d "$desk" ] || continue
+        install -m 755 -o "$uid" -g "$gid" "$SRC" "$desk/$APP.desktop" || true
+    done
+}
+
+open_firewall() {
+    # Keşif (UDP 45464) ve oturum (TCP 45465) portları. Yalnızca etkin bir güvenlik duvarı varsa.
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        ufw allow 45464/udp comment "NetWorkers keşif" >/dev/null 2>&1 || true
+        ufw allow 45465/tcp comment "NetWorkers oturum" >/dev/null 2>&1 || true
+    fi
+    if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+        firewall-cmd --permanent --add-port=45464/udp >/dev/null 2>&1 || true
+        firewall-cmd --permanent --add-port=45465/tcp >/dev/null 2>&1 || true
+        firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
+}
+
+case "$1" in
+    configure)
+        # Cihaz kodu için anakart kimliğinin tek yönlü özeti (donanım bilgisi yazılmaz).
+        /usr/lib/networkers/NetWorkers.Pardus --write-device-seed >/dev/null 2>&1 || true
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database -q /usr/share/applications || true
+        fi
+        if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+            gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+        fi
+        open_firewall
+        # Kısayol yalnızca ilk kurulumda eklenir; kullanıcının sildiği kısayol güncellemede geri gelmez.
+        if [ -z "$2" ]; then
+            add_desktop_shortcuts
+            for_each_session sh -c 'd=$(xdg-user-dir DESKTOP); [ -f "$d/networkers.desktop" ] && gio set "$d/networkers.desktop" metadata::trusted true'
+        fi
+        ;;
+esac
+exit 0

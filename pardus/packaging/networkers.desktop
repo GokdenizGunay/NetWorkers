@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=NetWorkers
+GenericName=Uzaktan Destek
+GenericName[tr]=Uzaktan Destek
+Comment=Yerel ağda uzaktan destek: ekran paylaşımı, kontrol, dosya ve sohbet
+Comment[tr]=Yerel ağda uzaktan destek: ekran paylaşımı, kontrol, dosya ve sohbet
+Exec=networkers
+Icon=networkers
+Terminal=false
+Categories=Network;RemoteAccess;Education;
+Keywords=uzaktan;destek;ekran;paylaşım;remote;support;desktop;vnc;
+StartupNotify=true
+StartupWMClass=networkers
